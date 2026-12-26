@@ -517,7 +517,7 @@ router.post("/requests", authenticateSession, async (req, res) => {
       }
     } else if (req.user.role === "child") {
       const who = req.user.display_name || req.user.username;
-      const deviceLabel = profile === "yoto" ? "Yoto" : "DAP";
+      const deviceLabel = profile === "yoto" ? "Cristina's Yoto" : "Izzy's DAP";
       sendWebhookNotification({
         event: "request.created",
         title: `New JamJar request from ${who}`,

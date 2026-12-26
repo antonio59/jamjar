@@ -4,7 +4,7 @@
 export const PROFILES = {
   yoto: {
     key: "yoto",
-    label: "Yoto",
+    label: "Cristina's Yoto",
     shortLabel: "Yoto",
     definiteLabel: "the Yoto",
     emoji: "📻",

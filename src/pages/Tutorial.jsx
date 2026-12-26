@@ -97,8 +97,8 @@ export default function Tutorial() {
     <Card padding="md" className="border-[var(--warning-border)]">
       <SectionHeader
         title="Yoto Player upload guide"
-        description="How to get finished songs & audiobooks onto your Yoto card."
-        action={<Badge tone="warning" size="sm"><Radio className="w-3 h-3" /> Yoto</Badge>}
+        description="How to get finished songs & audiobooks onto Cristina's Yoto card."
+        action={<Badge tone="warning" size="sm"><Radio className="w-3 h-3" /> Cristina's Yoto</Badge>}
       />
       <StepList
         items={[
@@ -164,7 +164,7 @@ export default function Tutorial() {
           <p className="text-sm text-[var(--text-muted)] mt-1 max-w-xl">
             {isChild
               ? `Everything you need to ask for songs & audiobooks and copy them to ${profileMeta.definiteLabel}.`
-              : "Request songs, videos and audiobooks for Yoto or Izzy's DAP. Here's the end-to-end flow plus device-specific guides."}
+              : "Request songs, videos and audiobooks for Cristina's Yoto or Izzy's DAP. Here's the end-to-end flow plus device-specific guides."}
           </p>
         </motion.div>
         {isChild && (
