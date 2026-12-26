@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Bell,
   KeyRound,
+  Mail,
   Pencil,
   Send,
   Trash2,
@@ -394,12 +395,18 @@ function NotificationSettings() {
   const getSettings = useStore((s) => s.getSettings);
   const updateSettings = useStore((s) => s.updateSettings);
   const testWebhook = useStore((s) => s.testWebhook);
+  const testEmail = useStore((s) => s.testEmail);
   const showToast = useStore((s) => s.showToast);
 
   const [webhookUrl, setWebhookUrl] = useState("");
   const [envConfigured, setEnvConfigured] = useState(false);
+  const [resendConfigured, setResendConfigured] = useState(false);
+  const [resendApiKeyConfigured, setResendApiKeyConfigured] = useState(false);
+  const [notifyEmail, setNotifyEmail] = useState("");
+  const [resendFrom, setResendFrom] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
 
   useEffect(() => {
     if (!getSettings) return;
@@ -408,6 +415,10 @@ function NotificationSettings() {
         if (!res) return;
         setWebhookUrl(res.webhookUrl || "");
         setEnvConfigured(Boolean(res.envWebhookConfigured));
+        setResendConfigured(Boolean(res.resendConfigured));
+        setResendApiKeyConfigured(Boolean(res.resendApiKeyConfigured));
+        setNotifyEmail(res.notifyEmail || "");
+        setResendFrom(res.resendFrom || "");
       })
       .catch(() => {});
   }, [getSettings]);
@@ -440,13 +451,28 @@ function NotificationSettings() {
     }
   };
 
+  const handleTestEmail = async () => {
+    setTestingEmail(true);
+    try {
+      await testEmail();
+      showToast("Test email sent!", "success");
+    } catch (error) {
+      showToast(errorMessage(error, "Test email failed"), "error");
+    } finally {
+      setTestingEmail(false);
+    }
+  };
+
+  const webhookActive = Boolean(webhookUrl.trim() || envConfigured);
+  const notificationsActive = webhookActive || resendConfigured;
+
   return (
     <Card as="form" onSubmit={handleSave}>
       <SectionHeader
         title="Request notifications"
-        description="Get a ping on your phone when a niece asks for a new song or audiobook. Works with ntfy.sh, Discord, Slack, or any JSON webhook."
+        description="Get a ping when a niece asks for a new song or audiobook. Use a webhook (ntfy.sh, Discord, Slack, or JSON), Resend email, or both."
         action={
-          webhookUrl.trim() || envConfigured ? (
+          notificationsActive ? (
             <Badge tone="success" size="xs" icon={<Bell className="w-3 h-3" />}>
               Active
             </Badge>
@@ -478,13 +504,67 @@ function NotificationSettings() {
             variant="secondary"
             size="sm"
             loading={testing}
-            disabled={!webhookUrl.trim() && !envConfigured}
+            disabled={!webhookActive}
             onClick={handleTest}
             iconLeft={<Send className="w-3.5 h-3.5" />}
           >
             Send test
           </Button>
         </div>
+      </div>
+
+      <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-[var(--text-primary)]">
+              Email (Resend)
+            </div>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Optional. Set RESEND_API_KEY, NOTIFY_EMAIL, and RESEND_FROM on the
+              server, then restart JamJar. The API key never leaves the server.
+            </p>
+          </div>
+          {resendConfigured ? (
+            <Badge tone="success" size="xs" icon={<Mail className="w-3 h-3" />}>
+              Ready
+            </Badge>
+          ) : (
+            <Badge tone="neutral" size="xs">
+              Not configured
+            </Badge>
+          )}
+        </div>
+        <dl className="grid gap-2 sm:grid-cols-2 text-sm">
+          <div>
+            <dt className="text-xs text-[var(--text-muted)]">Send to</dt>
+            <dd className="text-[var(--text-primary)] truncate">
+              {notifyEmail || "NOTIFY_EMAIL not set"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[var(--text-muted)]">From</dt>
+            <dd className="text-[var(--text-primary)] truncate">
+              {resendFrom || "RESEND_FROM not set"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[var(--text-muted)]">API key</dt>
+            <dd className="text-[var(--text-primary)]">
+              {resendApiKeyConfigured ? "Configured" : "RESEND_API_KEY not set"}
+            </dd>
+          </div>
+        </dl>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          loading={testingEmail}
+          disabled={!resendConfigured}
+          onClick={handleTestEmail}
+          iconLeft={<Mail className="w-3.5 h-3.5" />}
+        >
+          Send test email
+        </Button>
       </div>
     </Card>
   );

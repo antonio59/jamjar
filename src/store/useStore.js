@@ -298,6 +298,11 @@ const useStore = create((set, get) => ({
     return response.data;
   },
 
+  testEmail: async () => {
+    const response = await api.post(`/settings/email/test`);
+    return response.data;
+  },
+
   downloadBundle: async (ids) => {
     const response = await api.post(
       `/downloads/bundle`,

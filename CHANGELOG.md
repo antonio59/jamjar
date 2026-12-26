@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-26
+
 ### Changed
 
 - **iPod → DAP rename**
@@ -16,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Neither player can play video, so Video is offered on both profiles and the file downloads straight to the computer as-is (mp4 preferred, ≤720p) — the ffmpeg → Rockbox-MPEG transcode is gone, and the `converting` progress stage no longer fires for video
 
 ### Added
+
+- **Resend email notifications**
+  - Optional native Resend email alerts alongside existing webhook notifications (`ntfy.sh`, Discord, Slack, or generic JSON)
+  - Configure with `RESEND_API_KEY`, `NOTIFY_EMAIL`, and `RESEND_FROM`; webhook-only, email-only, both, or neither all work
+  - Parent → Settings shows safe Resend status (target inbox, sender, whether the API key is set) and a **Send test email** button — the API key is never sent to the browser
+  - Email delivery uses the Resend HTTP API directly with a 5-second timeout and never throws into request paths
 
 - **Video requests**
   - New "Video" type in the request flow — available on either profile since it's a computer download, not a device file
@@ -358,6 +366,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | Version | Date | Key Changes |
 |---------|------|-------------|
+| 2.4.0 | 2026-12-26 | Optional Resend email notifications alongside webhooks, parent test-email |
 | 2.3.0 | 2026-09-12 | PWA, SSE live updates, parent settings, cookie auth + CSRF, thumbnail proxy, dynamic login, 47 vulns cleared |
 | 2.2.0 | 2026-04-05 | VPS deployment script, Nginx + SSL automation |
 | 2.1.0 | 2026-04-05 | Playlists, PIN auth, swipe UI, Railway deploy, toasts, dark mode |

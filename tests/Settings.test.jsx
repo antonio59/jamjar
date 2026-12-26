@@ -46,9 +46,17 @@ beforeEach(() => {
     updateChild: vi.fn().mockResolvedValue({}),
     setUserPin: vi.fn().mockResolvedValue({}),
     deleteChild: vi.fn().mockResolvedValue({}),
-    getSettings: vi.fn().mockResolvedValue({ webhookUrl: '', envWebhookConfigured: false }),
+    getSettings: vi.fn().mockResolvedValue({
+      webhookUrl: '',
+      envWebhookConfigured: false,
+      resendConfigured: false,
+      resendApiKeyConfigured: false,
+      notifyEmail: '',
+      resendFrom: '',
+    }),
     updateSettings: vi.fn().mockResolvedValue({ webhookUrl: 'https://ntfy.sh/test' }),
     testWebhook: vi.fn().mockResolvedValue({ success: true }),
+    testEmail: vi.fn().mockResolvedValue({ success: true }),
     logout: vi.fn().mockResolvedValue({}),
     showToast: vi.fn(),
   };
@@ -188,5 +196,35 @@ describe('Settings', () => {
         webhookUrl: 'https://ntfy.sh/jamjar-family',
       }),
     );
+  });
+
+  it('shows Resend status and sends a test email when configured', async () => {
+    mocks.getSettings.mockResolvedValueOnce({
+      webhookUrl: '',
+      envWebhookConfigured: false,
+      resendConfigured: true,
+      resendApiKeyConfigured: true,
+      notifyEmail: 'antonio@example.com',
+      resendFrom: 'JamJar <alerts@example.com>',
+    });
+    render(<Settings />);
+
+    expect(await screen.findByText('antonio@example.com')).toBeInTheDocument();
+    expect(screen.getByText('JamJar <alerts@example.com>')).toBeInTheDocument();
+    expect(screen.getByText('Configured')).toBeInTheDocument();
+    expect(screen.queryByText(/re_/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /send test email/i }));
+    await waitFor(() => expect(mocks.testEmail).toHaveBeenCalledTimes(1));
+    expect(mocks.showToast).toHaveBeenCalledWith('Test email sent!', 'success');
+  });
+
+  it('disables the test email button when Resend is not configured', async () => {
+    render(<Settings />);
+    await screen.findByText('Cristina');
+    expect(screen.getByText('NOTIFY_EMAIL not set')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /send test email/i }),
+    ).toBeDisabled();
   });
 });

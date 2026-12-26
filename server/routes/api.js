@@ -57,8 +57,12 @@ import { requestEvents } from "../requestEvents.js";
 import { streamZip } from "../zip.js";
 import {
   sendWebhookNotification,
+  sendEmailNotification,
+  sendNotification,
   isValidWebhookUrl,
   getWebhookUrl,
+  getResendStatus,
+  isResendConfigured,
 } from "../notifications.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -518,7 +522,7 @@ router.post("/requests", authenticateSession, async (req, res) => {
     } else if (req.user.role === "child") {
       const who = req.user.display_name || req.user.username;
       const deviceLabel = profile === "yoto" ? "Cristina's Yoto" : "Izzy's DAP";
-      sendWebhookNotification({
+      sendNotification({
         event: "request.created",
         title: `New JamJar request from ${who}`,
         message: `${who} asked for "${cleanedTitle}" (${type}) on ${deviceLabel}.`,
@@ -968,13 +972,18 @@ router.get("/library/family", authenticateSession, (req, res) => {
   }
 });
 
-// Family settings (parent only) — notification webhook URL
+function settingsPayload(webhookUrl) {
+  return {
+    webhookUrl,
+    envWebhookConfigured: Boolean(process.env.WEBHOOK_URL),
+    ...getResendStatus(),
+  };
+}
+
+// Family settings (parent only) — notification webhook URL + Resend status
 router.get("/settings", authenticateSession, requireParent, (req, res) => {
   try {
-    res.json({
-      webhookUrl: getSetting("webhook_url") || "",
-      envWebhookConfigured: Boolean(process.env.WEBHOOK_URL),
-    });
+    res.json(settingsPayload(getSetting("webhook_url") || ""));
   } catch {
     res.status(500).json({ error: "Failed to load settings" });
   }
@@ -987,10 +996,7 @@ router.patch("/settings", authenticateSession, requireParent, (req, res) => {
       return res.status(400).json({ error: "Webhook URL must start with http:// or https://" });
     }
     setSetting("webhook_url", raw);
-    res.json({
-      webhookUrl: raw,
-      envWebhookConfigured: Boolean(process.env.WEBHOOK_URL),
-    });
+    res.json(settingsPayload(raw));
   } catch {
     res.status(500).json({ error: "Failed to save settings" });
   }
@@ -1014,6 +1020,27 @@ router.post("/settings/webhook/test", authenticateSession, requireParent, async 
     );
     if (!result.sent) {
       return res.status(502).json({ error: result.error || "Webhook did not respond" });
+    }
+    res.json({ success: true });
+  } catch {
+    res.status(500).json({ error: "Test failed" });
+  }
+});
+
+router.post("/settings/email/test", authenticateSession, requireParent, async (req, res) => {
+  try {
+    if (!isResendConfigured()) {
+      return res.status(400).json({
+        error: "Set RESEND_API_KEY, NOTIFY_EMAIL, and RESEND_FROM on the server first",
+      });
+    }
+    const result = await sendEmailNotification({
+      event: "email.test",
+      title: "JamJar test email",
+      message: "Email notifications are connected — you'll get a message when a kid asks for a song or book.",
+    });
+    if (!result.sent) {
+      return res.status(502).json({ error: result.error || "Resend did not accept the test email" });
     }
     res.json({ success: true });
   } catch {

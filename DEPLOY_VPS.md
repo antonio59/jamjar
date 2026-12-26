@@ -80,6 +80,32 @@ Then restart:
 systemctl restart jamjar
 ```
 
+### Add request notifications (Optional)
+
+Parents can save a webhook URL in the app (ntfy.sh, Discord, Slack, or generic
+JSON). You can also set a fallback webhook and/or Resend email in
+`/opt/jamjar/.env`:
+
+```env
+# Optional webhook fallback if Settings has no URL saved
+WEBHOOK_URL=https://ntfy.sh/your-private-topic
+
+# Optional Resend email — all three are required together
+RESEND_API_KEY=re_xxxxxxxx
+NOTIFY_EMAIL=you@example.com
+RESEND_FROM=JamJar <alerts@your-domain.example>
+```
+
+`RESEND_FROM` must be an address on a domain you have verified in Resend.
+Restart after editing `.env`:
+
+```bash
+systemctl restart jamjar
+```
+
+Then log in as parent → Settings to confirm Resend shows as ready and use
+**Send test email**. The API key is never shown in the UI.
+
 ## Managing the Service
 
 ### Check status

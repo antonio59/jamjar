@@ -991,4 +991,85 @@ describe('self-serve & parent enhancements', () => {
       .set('X-Session-Id', parentSession)
       .send({ webhookUrl: '' });
   });
+
+  it('exposes Resend status without leaking the API key', async () => {
+    process.env.RESEND_API_KEY = 're_secret_should_not_leak';
+    process.env.NOTIFY_EMAIL = 'antonio@example.com';
+    process.env.RESEND_FROM = 'JamJar <alerts@example.com>';
+
+    const loaded = await request(app)
+      .get('/api/settings')
+      .set('X-Session-Id', parentSession);
+    expect(loaded.status).toBe(200);
+    expect(loaded.body.resendConfigured).toBe(true);
+    expect(loaded.body.resendApiKeyConfigured).toBe(true);
+    expect(loaded.body.notifyEmail).toBe('antonio@example.com');
+    expect(loaded.body.resendFrom).toBe('JamJar <alerts@example.com>');
+    expect(JSON.stringify(loaded.body)).not.toContain('re_secret_should_not_leak');
+    expect(loaded.body.RESEND_API_KEY).toBeUndefined();
+    expect(loaded.body.resendApiKey).toBeUndefined();
+
+    delete process.env.RESEND_API_KEY;
+    delete process.env.NOTIFY_EMAIL;
+    delete process.env.RESEND_FROM;
+  });
+
+  it('rejects a Resend test email when email notifications are not configured', async () => {
+    delete process.env.RESEND_API_KEY;
+    delete process.env.NOTIFY_EMAIL;
+    delete process.env.RESEND_FROM;
+
+    const denied = await request(app)
+      .post('/api/settings/email/test')
+      .set('X-Session-Id', freshChildSession);
+    expect(denied.status).toBe(403);
+
+    const res = await request(app)
+      .post('/api/settings/email/test')
+      .set('X-Session-Id', parentSession);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/RESEND_API_KEY/);
+  });
+
+  it('sends a Resend test email from parent settings', async () => {
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.NOTIFY_EMAIL = 'antonio@example.com';
+    process.env.RESEND_FROM = 'JamJar <alerts@example.com>';
+    axios.post.mockResolvedValueOnce({ data: { id: 'email_test' } });
+
+    const res = await request(app)
+      .post('/api/settings/email/test')
+      .set('X-Session-Id', parentSession);
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+
+    const resendCall = axios.post.mock.calls.find(
+      (call) => call[0] === 'https://api.resend.com/emails',
+    );
+    expect(resendCall).toBeTruthy();
+    expect(resendCall[1].to).toEqual(['antonio@example.com']);
+    expect(resendCall[2].headers.Authorization).toBe('Bearer re_test_key');
+    expect(resendCall[2].timeout).toBe(5000);
+
+    delete process.env.RESEND_API_KEY;
+    delete process.env.NOTIFY_EMAIL;
+    delete process.env.RESEND_FROM;
+  });
+
+  it('returns 502 when the Resend test email fails', async () => {
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.NOTIFY_EMAIL = 'antonio@example.com';
+    process.env.RESEND_FROM = 'JamJar <alerts@example.com>';
+    axios.post.mockRejectedValueOnce(new Error('invalid api key'));
+
+    const res = await request(app)
+      .post('/api/settings/email/test')
+      .set('X-Session-Id', parentSession);
+    expect(res.status).toBe(502);
+    expect(res.body.error).toMatch(/invalid api key/);
+
+    delete process.env.RESEND_API_KEY;
+    delete process.env.NOTIFY_EMAIL;
+    delete process.env.RESEND_FROM;
+  });
 });
