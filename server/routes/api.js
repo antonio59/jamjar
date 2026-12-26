@@ -44,6 +44,8 @@ import {
   purgeExpiredSessions,
   getSetting,
   setSetting,
+  VALID_PROFILES,
+  isAdultProfile,
 } from "../database.js";
 import { searchYouTube, isPlaylistUrl, getPlaylistTracks } from "../youtube.js";
 import { applyCleanFilter, isCleanTitle, isExplicitTitle } from "../cleanFilter.js";
@@ -283,9 +285,10 @@ router.get("/search", authenticateSession, async (req, res) => {
     if (!q || q.length < 2) {
       return res.json([]);
     }
-    // Only a parent can deliberately look past the clean-version filter
+    // Parents can opt past the clean filter; adult self-serve profiles (e.g. Sebastiano) always browse unfiltered
     const allowExplicit =
-      req.user.role === "parent" && req.query.allowExplicit === "true";
+      isAdultProfile(req.user.profile) ||
+      (req.user.role === "parent" && req.query.allowExplicit === "true");
     const results = await searchYouTube(q, type || "music", { allowExplicit });
     res.json(results);
   } catch {
@@ -371,7 +374,8 @@ router.get("/playlist-info", authenticateSession, async (req, res) => {
       return res.status(400).json({ error: "Valid YouTube playlist URL required" });
     }
     const allowExplicit =
-      req.user.role === "parent" && req.query.allowExplicit === "true";
+      isAdultProfile(req.user.profile) ||
+      (req.user.role === "parent" && req.query.allowExplicit === "true");
     const tracks = await getPlaylistTracks(url);
     const filtered = applyCleanFilter(tracks, { allowExplicit });
     res.json({
@@ -439,9 +443,22 @@ router.post("/requests", authenticateSession, async (req, res) => {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
+    if (!VALID_PROFILES.includes(profile)) {
+      return res.status(400).json({ error: "Invalid profile" });
+    }
+
     if (!["music", "audiobook", "video"].includes(type)) {
       return res.status(400).json({ error: "Invalid type" });
     }
+
+    // Non-parents can only submit requests to their own profile
+    if (req.user.role !== "parent" && profile !== req.user.profile) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+
+    const isSelfServeAdult =
+      isAdultProfile(profile) &&
+      (req.user.role === "parent" || req.user.profile === profile);
 
     // Videos aren't device-bound — neither player can play them — they just
     // download to the computer. They can't be sourced by hand like an
@@ -461,22 +478,27 @@ router.post("/requests", authenticateSession, async (req, res) => {
       return res.status(400).json({ error: "Invalid video URL" });
     }
 
-    // Check for blocked keywords
-    const blockedKeywords = getBlockedKeywords();
-    const titleLower = title.toLowerCase();
-    const violations = blockedKeywords.filter((kw) =>
-      titleLower.includes(kw.keyword),
-    );
+    // Check for blocked keywords (skipped for adult self-serve profiles like Sebastiano)
+    if (!isSelfServeAdult) {
+      const blockedKeywords = getBlockedKeywords();
+      const titleLower = title.toLowerCase();
+      const violations = blockedKeywords.filter((kw) =>
+        titleLower.includes(kw.keyword),
+      );
 
-    if (violations.length > 0) {
-      return res.status(400).json({
-        error: "Content blocked",
-        violations: violations.map((kw) => kw.keyword),
-      });
+      if (violations.length > 0) {
+        return res.status(400).json({
+          error: "Content blocked",
+          violations: violations.map((kw) => kw.keyword),
+        });
+      }
     }
 
-    // Explicit cuts never enter the library unless a parent opts in explicitly
-    const allowExplicit = req.user.role === "parent" && req.body.allowExplicit === true;
+    // Explicit cuts never enter the kids' libraries unless a parent opts in;
+    // adult self-serve profiles (Sebastiano) are unfiltered.
+    const allowExplicit =
+      isSelfServeAdult ||
+      (req.user.role === "parent" && req.body.allowExplicit === true);
     if (!allowExplicit && isExplicitTitle(title)) {
       return res.status(400).json({
         error: "Explicit version blocked",
@@ -513,15 +535,20 @@ router.post("/requests", authenticateSession, async (req, res) => {
       artist,
     );
 
-    // Parents can submit directly — auto-approve and trigger download
-    if (direct && req.user.role === "parent") {
+    // Parents (with direct) and adult self-serve profiles (Sebastiano) auto-approve and download
+    if ((direct && req.user.role === "parent") || isSelfServeAdult) {
       request = approveRequest(request.id, req.user.id);
       if (type !== "audiobook") {
         enqueueDownload(request);
       }
     } else if (req.user.role === "child") {
       const who = req.user.display_name || req.user.username;
-      const deviceLabel = profile === "yoto" ? "Cristina's Yoto" : "Izzy's DAP";
+      const deviceLabel =
+        profile === "yoto"
+          ? "Cristina's Yoto"
+          : profile === "dap"
+            ? "Izzy's DAP"
+            : "Sebastiano's Denon";
       sendNotification({
         event: "request.created",
         title: `New JamJar request from ${who}`,
@@ -848,15 +875,20 @@ router.delete(
   },
 );
 
-// Retry a failed or dummy-file completed download (parent only)
+// Retry a failed or dummy-file completed download (parent, or adult self-serve owner)
 router.post(
   "/requests/:id/retry",
   authenticateSession,
-  requireParent,
   (req, res) => {
     try {
       const existing = getRequestById(req.params.id);
       if (!existing) return res.status(404).json({ error: "Not found" });
+      const canRetry =
+        req.user.role === "parent" ||
+        (isAdultProfile(req.user.profile) && existing.profile === req.user.profile);
+      if (!canRetry) {
+        return res.status(403).json({ error: "Parent access required" });
+      }
       if (existing.type === "audiobook") {
         return res.status(400).json({ error: "Audiobooks cannot be retried" });
       }
@@ -932,7 +964,7 @@ router.post(
 router.get("/requests/check-duplicate", authenticateSession, (req, res) => {
   try {
     const { title } = req.query;
-    const profile = ["yoto", "dap"].includes(req.query.profile)
+    const profile = VALID_PROFILES.includes(req.query.profile)
       ? req.query.profile
       : req.user.profile;
     const type = ["music", "audiobook", "video"].includes(req.query.type)
@@ -962,7 +994,7 @@ router.get("/library/artists", authenticateSession, (req, res) => {
 router.get("/library/family", authenticateSession, (req, res) => {
   try {
     const targetProfile =
-      req.user.role === "parent" && ["yoto", "dap"].includes(req.query.profile)
+      req.user.role === "parent" && VALID_PROFILES.includes(req.query.profile)
         ? req.query.profile
         : req.user.profile;
     if (!targetProfile) return res.json([]);
@@ -1143,8 +1175,8 @@ router.post("/users", authenticateSession, requireParent, (req, res) => {
     if (!PIN_PATTERN.test(pin || "")) {
       return res.status(400).json({ error: "PIN must be 4–8 digits" });
     }
-    if (profile !== "yoto" && profile !== "dap") {
-      return res.status(400).json({ error: "Profile must be yoto or dap" });
+    if (!VALID_PROFILES.includes(profile)) {
+      return res.status(400).json({ error: "Profile must be yoto, dap, or sebastiano" });
     }
     if (getUserByUsername(name)) {
       return res.status(409).json({ error: "That username is taken" });
@@ -1328,11 +1360,11 @@ router.get("/stream/:profile/:filename", (req, res) => {
   if (!session) return res.status(401).json({ error: "Not authenticated" });
 
   const { profile, filename } = req.params;
-  if (!["yoto", "dap"].includes(profile)) {
+  if (!VALID_PROFILES.includes(profile)) {
     return res.status(400).json({ error: "Invalid profile" });
   }
 
-  // Children can only stream their own profile
+  // Non-parents can only stream their own profile
   if (session.role !== "parent" && session.profile !== profile) {
     return res.status(403).json({ error: "Access denied" });
   }
@@ -1396,11 +1428,11 @@ router.get("/stream/:profile/:filename", (req, res) => {
 router.get("/downloads/:profile/:filename", authenticateSession, (req, res) => {
   try {
     const { profile, filename } = req.params;
-    if (!["yoto", "dap"].includes(profile)) {
+    if (!VALID_PROFILES.includes(profile)) {
       return res.status(400).json({ error: "Invalid profile" });
     }
 
-    // Children can only download their own profile
+    // Non-parents can only download their own profile
     if (req.user.role !== "parent" && req.user.profile !== profile) {
       return res.status(403).json({ error: "Access denied" });
     }
@@ -1447,7 +1479,7 @@ function resolveRequestFiles(request) {
   }
   const resolved = [];
   for (const r of refs) {
-    if (!["yoto", "dap"].includes(r.profile)) continue;
+    if (!VALID_PROFILES.includes(r.profile)) continue;
     const allowed = path.resolve(path.join(DOWNLOAD_DIR, r.profile));
     const full = path.resolve(path.join(allowed, r.name));
     if (!full.startsWith(allowed + path.sep)) continue;
@@ -1494,12 +1526,12 @@ async function buildBundleEntries(requests) {
     const files = resolveRequestFiles(r);
     if (files.length === 0) continue;
 
-    const isDap = r.profile === "dap";
+    const organizeFolders = r.profile === "dap" || r.profile === "sebastiano";
     const safeTitle = safeFilePart(r.title) || "Track";
     const safeArtist = safeFilePart(r.artist || splitArtistTitle(r.title).artist || "");
 
     let folder = "";
-    if (isDap) {
+    if (organizeFolders) {
       if (r.type === "audiobook") {
         folder = `Audiobooks/${safeTitle}`;
       } else if (r.type === "video") {
@@ -1519,7 +1551,13 @@ async function buildBundleEntries(requests) {
     }
 
     // Bundle cover.jpg into DAP folders (for Rockbox PictureFlow) & multi-part audiobooks
-    if (r.thumbnail && folder && !coverAddedDirs.has(folder.toLowerCase()) && r.type !== "video") {
+    if (
+      r.thumbnail &&
+      folder &&
+      r.profile !== "sebastiano" &&
+      !coverAddedDirs.has(folder.toLowerCase()) &&
+      r.type !== "video"
+    ) {
       const cover = await getCoverBuffer(r.thumbnail);
       if (cover) {
         entries.push({ name: `${folder}/cover.jpg`, buffer: cover });
@@ -1578,7 +1616,14 @@ router.post("/downloads/bundle", authenticateSession, async (req, res) => {
       return res.status(404).json({ error: "No downloadable files found" });
     }
 
-    const label = req.user.profile === "dap" ? "jamjar-dap" : req.user.profile === "yoto" ? "jamjar-yoto" : "jamjar-bundle";
+    const label =
+      req.user.profile === "dap"
+        ? "jamjar-dap"
+        : req.user.profile === "yoto"
+          ? "jamjar-yoto"
+          : req.user.profile === "sebastiano"
+            ? "jamjar-sebastiano"
+            : "jamjar-bundle";
     const dateStamp = new Date().toISOString().slice(0, 10);
     const zipName = `${label}-${dateStamp}.zip`;
     res.setHeader("Content-Type", "application/zip");

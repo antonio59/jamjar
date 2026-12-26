@@ -158,4 +158,23 @@ describe('Home — kid self-serve request flow', () => {
     expect(screen.getByRole('radiogroup', { name: /Target device/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/Include explicit results/i)).toBeInTheDocument();
   });
+
+  it('shows self-serve Denon UI without grown-up approval copy for Sebastiano', () => {
+    setup({
+      id: 'u-seb',
+      username: 'sebastiano',
+      display_name: 'Sebastiano',
+      role: 'child',
+      profile: 'sebastiano',
+    });
+    render(
+      <MemoryRouter>
+        <Home />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Add music for your Denon/i)).toBeInTheDocument();
+    // Adult self-serve profile shouldn't show kids' sister-picks tab
+    expect(screen.queryByRole('radio', { name: /On Yoto|On DAP/i })).not.toBeInTheDocument();
+  });
 });

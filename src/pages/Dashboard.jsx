@@ -9,6 +9,7 @@ import {
   Wrench,
 } from "lucide-react";
 import useStore from "../store/useStore";
+import { isSelfServeProfile } from "../config/profiles";
 import { Tabs, Skeleton } from "../components/ui";
 import SummaryCounters from "../components/dashboard/SummaryCounters";
 import TriageView from "../components/dashboard/TriageView";
@@ -338,12 +339,18 @@ export default function Dashboard() {
         <div className="flex items-baseline justify-between gap-3 flex-wrap">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
-              {user.role === "parent" ? "Dashboard" : "My requests"}
+              {user.role === "parent"
+                ? "Dashboard"
+                : isSelfServeProfile(user.profile)
+                  ? "My music"
+                  : "My requests"}
             </h1>
             <p className="text-sm text-[var(--text-muted)] mt-1">
               {user.role === "parent"
                 ? "Review requests, manage the library, and keep downloads healthy."
-                : "Track what you've requested and grab finished tracks."}
+                : isSelfServeProfile(user.profile)
+                  ? "Preview finished tracks and grab MP3s or a ready-to-copy ZIP for your Denon USB stick."
+                  : "Track what you've requested and grab finished tracks."}
             </p>
           </div>
         </div>

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import useStore from "../../store/useStore";
 import { thumbUrl } from "../../api/client";
-import { getProfileMeta } from "../../config/profiles";
+import { getProfileMeta, isSelfServeProfile } from "../../config/profiles";
 import {
   Badge,
   StatusBadge,
@@ -328,8 +328,12 @@ function RowActions({
   onShowUploadGuide,
 }) {
   const currentUserId = useStore((s) => s.user?.id);
+  const currentUserProfile = useStore((s) => s.user?.profile);
   const isParent = userRole === "parent";
   const ownsRequest = isParent || request.user_id === currentUserId;
+  const canRecover =
+    isParent ||
+    (isSelfServeProfile(currentUserProfile) && request.profile === currentUserProfile);
   const profile = getProfileMeta(request.profile);
   const lanes = [];
 
@@ -391,7 +395,7 @@ function RowActions({
             {request.synced_at ? `On ${profile.shortLabel}` : `Mark on ${profile.shortLabel}`}
           </Button>
         )}
-        {isParent && request.type !== "audiobook" && (
+        {canRecover && request.type !== "audiobook" && (
           <Button
             size="sm"
             variant="ghost"
@@ -425,7 +429,7 @@ function RowActions({
   }
 
   // Recovery — retry failed downloads
-  if (isParent && request.status === "failed" && request.type !== "audiobook") {
+  if (canRecover && request.status === "failed" && request.type !== "audiobook") {
     lanes.push(
       <Button
         key="recovery"

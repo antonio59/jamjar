@@ -1,28 +1,35 @@
 import 'dotenv/config';
-import { createUser } from './server/database.js';
+import { createUser, getUserByUsername } from './server/database.js';
 
 const parentPin = process.env.PARENT_PIN;
 const cristinaPin = process.env.CRISTINA_PIN;
 const isabellaPin = process.env.ISABELLA_PIN;
+const sebastianoPin = process.env.SEBASTIANO_PIN;
 
-if (!parentPin || !cristinaPin || !isabellaPin) {
-  console.error('Error: PARENT_PIN, CRISTINA_PIN and ISABELLA_PIN must be set in .env');
+if (!parentPin && !cristinaPin && !isabellaPin && !sebastianoPin) {
+  console.error(
+    'Error: Set at least one PIN env var (PARENT_PIN, CRISTINA_PIN, ISABELLA_PIN, SEBASTIANO_PIN)',
+  );
   process.exit(1);
 }
 
+const accounts = [
+  { username: 'parent', pin: parentPin, role: 'parent', profile: null, displayName: 'Parent', emoji: '👨‍👩‍👧‍👦' },
+  { username: 'cristina', pin: cristinaPin, role: 'child', profile: 'yoto', displayName: 'Cristina', emoji: '👧' },
+  { username: 'isabella', pin: isabellaPin, role: 'child', profile: 'dap', displayName: 'Isabella', emoji: '👩' },
+  { username: 'sebastiano', pin: sebastianoPin, role: 'child', profile: 'sebastiano', displayName: 'Sebastiano', emoji: '🔊' },
+];
+
 console.log('Seeding database...');
 
-try {
-  createUser('parent', parentPin, 'parent', null, 'Parent', '👨‍👩‍👧‍👦');
-  console.log('✅ Parent account created');
-
-  createUser('cristina', cristinaPin, 'child', 'yoto', 'Cristina', '👧');
-  console.log('✅ Cristina (Yoto) account created');
-
-  createUser('isabella', isabellaPin, 'child', 'dap', 'Isabella', '👩');
-  console.log('✅ Isabella (DAP) account created');
-
-  console.log('\n🎉 Database seeded successfully!');
-} catch (error) {
-  console.error('Seed error (accounts may already exist):', error.message);
+for (const acc of accounts) {
+  if (!acc.pin) continue;
+  if (getUserByUsername(acc.username)) {
+    console.log(`↩ ${acc.displayName} (${acc.username}) already exists — skipped`);
+    continue;
+  }
+  createUser(acc.username, acc.pin, acc.role, acc.profile, acc.displayName, acc.emoji);
+  console.log(`✅ ${acc.displayName} (${acc.profile || acc.role}) account created`);
 }
+
+console.log('\n🎉 Database seed complete!');

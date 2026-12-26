@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - "Mark uploaded" stays as the fileless fallback for books copied to a device by hand
   - nginx `client_max_body_size` raised to 2 GB in the deploy config
 
+- **Sebastiano's Denon USB profile**
+  - Added `'sebastiano'` profile (`Sebastiano's Denon`) with DB migration v10, emerald theme, and dedicated `downloads/sebastiano/` directory
+  - Requests on Sebastiano's profile auto-approve and download immediately as high-quality MP3 with ID3v2.3/ID3v1 tags & embedded artwork (bypassing kid clean-version/keyword filters and never leaking into the kids' family library)
+  - Batch USB ZIPs organize into `Music/<Artist>/Artist - Title.mp3`, and a dedicated **Denon USB music guide** (covering FAT32 formatting, folder layout, safely ejecting, and Denon playback tips) appears at the top of the Guide page for Sebastiano
+
 - **Self-serve kid experience & batch ZIP sync**
   - Streaming ZIP downloads (`GET /api/requests/:id/bundle`, `POST /api/downloads/bundle`) bundle multi-part audiobooks or multiple new tracks into one ZIP — automatically organizing DAP tracks into `Music/<Artist>/` and `Audiobooks/<Title>/` with `cover.jpg` included
   - Device sync tracking (`synced_at` via DB migration v9, `POST /api/requests/:id/synced`) lets kids mark tracks as "On Yoto" / "On DAP" and filter by **Ready to grab**

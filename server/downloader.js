@@ -21,11 +21,10 @@ const __dirname = path.dirname(__filename);
 const DOWNLOAD_DIR =
   process.env.DOWNLOAD_DIR || path.join(__dirname, "../downloads");
 
-const yotoDir = path.join(DOWNLOAD_DIR, "yoto");
-const dapDir = path.join(DOWNLOAD_DIR, "dap");
-
-if (!fs.existsSync(yotoDir)) fs.mkdirSync(yotoDir, { recursive: true });
-if (!fs.existsSync(dapDir)) fs.mkdirSync(dapDir, { recursive: true });
+for (const profileDir of ["yoto", "dap", "sebastiano"]) {
+  const dir = path.join(DOWNLOAD_DIR, profileDir);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+}
 
 // ID3 tag values are cosmetic — strip quotes/backslashes so they survive
 // yt-dlp's shlex parsing of postprocessor-args, then quote for safety.
@@ -87,7 +86,12 @@ async function downloadAudio(request, outputDir, fileName, isYoto) {
       `ffmpeg:-b:a 128k -ar 44100 -ac 2 -id3v2_version 3 -write_id3v1 1 ${meta}`,
     );
   } else {
-    args.push("--embed-thumbnail", "--postprocessor-args", `ffmpeg:${meta}`);
+    // Best-quality MP3 with embedded cover art + ID3v2.3/ID3v1 tags for Rockbox DAP & Denon USB
+    args.push(
+      "--embed-thumbnail",
+      "--postprocessor-args",
+      `ffmpeg:-id3v2_version 3 -write_id3v1 1 ${meta}`,
+    );
   }
 
   logger.info("yt-dlp invoked", { bin: YTDLP_BIN, url: request.url });
@@ -181,7 +185,8 @@ export async function downloadAndUpload(request) {
       }
     }
 
-    const outputDir = isYoto ? yotoDir : dapDir;
+    const outputDir = path.join(DOWNLOAD_DIR, request.profile);
+    if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
 
     // Library naming: "Artist - Title.<ext>", numbered on collision. For
     // video the container isn't known until yt-dlp lands, so the download

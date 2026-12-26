@@ -19,7 +19,12 @@ import {
 } from "lucide-react";
 import useStore from "../store/useStore";
 import { thumbUrl } from "../api/client";
-import { PROFILE_LIST, getProfileMeta, getOtherProfile } from "../config/profiles";
+import {
+  PROFILE_LIST,
+  getProfileMeta,
+  getOtherProfile,
+  isSelfServeProfile,
+} from "../config/profiles";
 import ConfettiBurst from "../components/ConfettiBurst";
 import {
   Card,
@@ -96,6 +101,8 @@ export default function Home() {
   } = useStore();
 
   const isParent = user.role === "parent";
+  const isSelfServeAdult = !isParent && isSelfServeProfile(user.profile);
+  const isAutoApproved = isParent || isSelfServeAdult;
 
   // ── Core selection state ──────────────────────────────────────────────────
   const [profile, setProfile] = useState(isParent ? "yoto" : user.profile);
@@ -428,14 +435,15 @@ export default function Home() {
       setSubmitted({
         type: payloads[0].type,
         isParent,
+        isSelfServeAdult,
         profile,
         count: succeeded,
         title: succeeded === 1 ? payloads[0].title : `${succeeded} tracks`,
       });
       showToast(
-        isParent
+        isAutoApproved
           ? payloads[0].type === "audiobook"
-            ? "Audiobook queued — upload the files when you're ready."
+            ? "Audiobook queued — ready for file upload."
             : succeeded > 1
               ? `Added ${succeeded} tracks — downloading now.`
               : payloads[0].type === "video"
@@ -524,18 +532,24 @@ export default function Home() {
     <div className="max-w-2xl mx-auto space-y-5">
       <header>
         <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
-          {isParent ? "Add to library" : "What do you want to hear?"}
+          {isParent
+            ? "Add to library"
+            : isSelfServeAdult
+              ? "Add music for your Denon"
+              : "What do you want to hear?"}
         </h1>
         <p className="text-sm text-[var(--text-muted)] mt-1">
           {isParent
             ? "Add music, videos, or audiobooks directly — no approval needed."
-            : `Hi ${user.display_name || user.username}! Pick a song, audiobook, or video for ${profileMeta.definiteLabel}.`}
+            : isSelfServeAdult
+              ? `Hi ${user.display_name || user.username}! Search or paste any YouTube song or playlist — it downloads straight away for ${profileMeta.definiteLabel}.`
+              : `Hi ${user.display_name || user.username}! Pick a song, audiobook, or video for ${profileMeta.definiteLabel}.`}
         </p>
       </header>
 
       {/* Parent device picker */}
       {isParent && (
-        <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Target device">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Target device">
           {PROFILE_LIST.map((opt) => {
             const active = profile === opt.key;
             return (
@@ -669,10 +683,12 @@ export default function Home() {
             {!searchedOnce && !selectedTrack && (
               <p className="text-xs text-[var(--text-muted)] px-1">
                 {type === "audiobook"
-                  ? "Searches Open Library & free LibriVox classics. A grown-up uploads the audio files."
+                  ? "Searches Open Library & free LibriVox classics."
                   : type === "video"
-                    ? "Videos download to the computer (neither player plays video) — keep it short."
-                    : "Tip: type artist + song for the best clean match."}
+                    ? "Videos download to the computer — keep it short."
+                    : isSelfServeAdult
+                      ? "Tip: include artist + song for the best match. Downloads automatically as high-quality MP3."
+                      : "Tip: type artist + song for the best clean match."}
               </p>
             )}
 
@@ -918,15 +934,25 @@ export default function Home() {
             >
               <div className="text-xs text-[var(--text-secondary)] p-3 bg-[var(--info-soft)] border border-[var(--info-border)] rounded-[var(--r-md)] space-y-1">
                 <p className="font-semibold text-[var(--text-primary)]">What happens next:</p>
-                {!isParent && (
+                {!isAutoApproved && (
                   <p>• A grown-up reviews your request (they see the title before approving).</p>
                 )}
                 {type === "audiobook" ? (
-                  <p>• A grown-up uploads the audiobook files, then it shows up ready to download in <strong>{isParent ? "Dashboard → Needs upload" : "My requests"}</strong>.</p>
+                  <p>
+                    • Audiobooks are uploaded manually, then show up ready to download in{" "}
+                    <strong>
+                      {isParent ? "Dashboard → Needs upload" : isSelfServeAdult ? "My music" : "My requests"}
+                    </strong>
+                    .
+                  </p>
                 ) : (
                   <p>
-                    • {isParent ? "Starts downloading right away." : "Once approved, it downloads automatically."}{" "}
-                    Find it under <strong>{isParent ? "Dashboard → Library" : "My requests"}</strong> when ready.
+                    • {isAutoApproved ? "Starts downloading right away." : "Once approved, it downloads automatically."}{" "}
+                    Find it under{" "}
+                    <strong>
+                      {isParent ? "Dashboard → Library" : isSelfServeAdult ? "My music" : "My requests"}
+                    </strong>{" "}
+                    when ready.
                   </p>
                 )}
               </div>
@@ -942,13 +968,13 @@ export default function Home() {
                   iconLeft={<Sparkles className="w-4 h-4" />}
                 >
                   {payloads.length > 1
-                    ? isParent
-                      ? `Add ${payloads.length} tracks to ${profileMeta.label}`
+                    ? isAutoApproved
+                      ? `Download ${payloads.length} tracks to ${profileMeta.label}`
                       : `Send ${payloads.length} requests`
-                    : isParent
+                    : isAutoApproved
                       ? type === "audiobook"
                         ? "Add to upload list"
-                        : `Add to ${profileMeta.label}`
+                        : `Download to ${profileMeta.label}`
                       : "Send request"}
                 </Button>
               </div>
@@ -1269,8 +1295,9 @@ function UrlPasteSection({
 
 /* ─── Success card ──────────────────────────────────────────────────────── */
 function SuccessCard({ submitted, onAddAnother }) {
-  const { type, isParent, profile, count = 1 } = submitted;
+  const { type, isParent, isSelfServeAdult, profile, count = 1 } = submitted;
   const meta = getProfileMeta(profile);
+  const autoApproved = isParent || isSelfServeAdult;
   return (
     <motion.div
       initial={{ scale: 0.95, opacity: 0 }}
@@ -1286,12 +1313,12 @@ function SuccessCard({ submitted, onAddAnother }) {
           <CheckCircle className="w-7 h-7" />
         </div>
         <h2 className="text-xl font-bold text-[var(--text-primary)]">
-          {isParent
+          {autoApproved
             ? type === "audiobook"
               ? "Added to the upload list"
               : count > 1
-                ? `Sent ${count} tracks to ${meta.label}`
-                : `Sent to ${meta.label}`
+                ? `Downloading ${count} tracks for ${meta.label}`
+                : `Downloading for ${meta.label}!`
             : count > 1
               ? `Sent ${count} requests!`
               : "Request sent!"}
@@ -1301,7 +1328,9 @@ function SuccessCard({ submitted, onAddAnother }) {
             ? type === "audiobook"
               ? "Open Dashboard → Needs upload to attach the audiobook files."
               : "Track the download in Dashboard → Library."
-            : "A grown-up will review it soon. Check My requests to grab it once it's ready."}
+            : isSelfServeAdult
+              ? "Track progress and grab your MP3 or Denon USB ZIP in My music."
+              : "A grown-up will review it soon. Check My requests to grab it once it's ready."}
         </p>
         <div className="flex items-center justify-center gap-2 flex-wrap mt-5">
           <Button variant="primary" onClick={onAddAnother}>
@@ -1313,7 +1342,7 @@ function SuccessCard({ submitted, onAddAnother }) {
             variant="secondary"
             iconRight={<ArrowRight className="w-4 h-4" />}
           >
-            {isParent ? "Open Dashboard" : "My requests"}
+            {isParent ? "Open Dashboard" : isSelfServeAdult ? "My music" : "My requests"}
           </Button>
         </div>
       </Card>

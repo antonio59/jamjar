@@ -35,6 +35,8 @@
   --yoto-soft: #fef3c7;
   --dap: #2563eb;
   --dap-soft: #dbeafe;
+  --sebastiano: #059669;
+  --sebastiano-soft: #d1fae5;
 
   /* ── Semantic ─────────────────────────────────────────────────────────── */
   --success: #15803d;
@@ -110,6 +112,8 @@ html.dark {
   --yoto-soft: #3d2c0d;
   --dap: #60a5fa;
   --dap-soft: #0c2347;
+  --sebastiano: #34d399;
+  --sebastiano-soft: #063829;
   --success: #4ade80;
   --success-soft: #0e2818;
   --success-border: #166534;
@@ -191,4 +195,26 @@ html.dark[data-profile="dap"] {
   --brand-on: #14131a;
   --border-focus: #60a5fa;
   --ring-focus: 0 0 0 3px rgb(96 165 250 / 30%);
+}
+
+html[data-profile="sebastiano"] {
+  --brand: #059669;
+  --brand-hover: #047857;
+  --brand-active: #065f46;
+  --brand-soft: #d1fae5;
+  --brand-soft-strong: #a7f3d0;
+  --brand-on: #fff;
+  --border-focus: #059669;
+  --ring-focus: 0 0 0 3px rgb(5 150 105 / 22%);
+}
+
+html.dark[data-profile="sebastiano"] {
+  --brand: #34d399;
+  --brand-hover: #10b981;
+  --brand-active: #059669;
+  --brand-soft: #063829;
+  --brand-soft-strong: #065f46;
+  --brand-on: #14131a;
+  --border-focus: #34d399;
+  --ring-focus: 0 0 0 3px rgb(52 211 153 / 30%);
 }

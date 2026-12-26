@@ -255,7 +255,9 @@ export default function LibraryView({
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                   {userProfile === "dap"
                     ? "Grab them in one ZIP — already sorted into Music & Audiobooks folders with cover.jpg."
-                    : "Grab them in one ZIP, ready to upload in Yoto Studio or the Yoto app."}
+                    : userProfile === "sebastiano"
+                      ? "Grab them in one ZIP — already sorted into Music/Artist folders ready for your Denon USB stick."
+                      : "Grab them in one ZIP, ready to upload in Yoto Studio or the Yoto app."}
                 </p>
               </div>
             </div>
@@ -494,7 +496,9 @@ export default function LibraryView({
           description={
             requests.length === 0
               ? isChild
-                ? "Head to the Request page to send your first song or book."
+                ? userProfile === "sebastiano"
+                  ? "Head to Add music to download your first track or playlist."
+                  : "Head to the Request page to send your first song or book."
                 : "Approved and historical requests show up here."
               : "Try switching tabs or clearing your search."
           }

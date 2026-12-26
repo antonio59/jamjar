@@ -24,7 +24,7 @@ import {
   SkeletonRow,
 } from "../components/ui";
 
-const AVATARS = ["🎵", "🦊", "🐰", "🐻", "🦖", "🚀", "🦄", "⚽", "🐙", "🌈", "👑"];
+const AVATARS = ["🎵", "🔊", "🎸", "🦊", "🐰", "🐻", "🦖", "🚀", "🦄", "⚽", "🐙", "🌈", "👑"];
 
 function errorMessage(error, fallback) {
   return error?.response?.data?.error || fallback;
@@ -68,8 +68,8 @@ function AddChildForm({ onCreated }) {
   return (
     <Card as="form" onSubmit={submit}>
       <SectionHeader
-        title="Add a child"
-        description="They sign in with this username and a 4–8 digit PIN."
+        title="Add a family member"
+        description="They sign in with this username and a 4–8 digit PIN. Sebastiano's Denon auto-approves downloads without kid filters."
       />
       <div className="grid gap-4 sm:grid-cols-2">
         <div>

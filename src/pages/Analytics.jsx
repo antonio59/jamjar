@@ -152,6 +152,7 @@ export default function Analytics() {
             items={[
               { label: `${PROFILES.yoto.emoji} ${PROFILES.yoto.label}`, value: data.byProfile.yoto, color: "var(--yoto)" },
               { label: `${PROFILES.dap.emoji} ${PROFILES.dap.label}`, value: data.byProfile.dap, color: "var(--dap)" },
+              { label: `${PROFILES.sebastiano.emoji} ${PROFILES.sebastiano.label}`, value: data.byProfile.sebastiano ?? 0, color: "var(--sebastiano)" },
             ]}
           />
         </Card>

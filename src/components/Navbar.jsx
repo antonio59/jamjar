@@ -1,7 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import useStore from "../store/useStore";
-import { getProfileMeta } from "../config/profiles";
+import { getProfileMeta, isSelfServeProfile } from "../config/profiles";
 import {
   BarChart3,
   LayoutDashboard,
@@ -30,6 +30,12 @@ const CHILD_NAV = [
   { to: "/tutorial", icon: BookOpen, label: "How it works", shortLabel: "Guide", purpose: "Device guide" },
 ];
 
+const SELF_SERVE_NAV = [
+  { to: "/", icon: PlusCircle, label: "Add music", shortLabel: "Add", purpose: "Search or paste link" },
+  { to: "/dashboard", icon: LayoutDashboard, label: "My music", shortLabel: "My music", purpose: "Download for Denon USB" },
+  { to: "/tutorial", icon: BookOpen, label: "Denon guide", shortLabel: "Guide", purpose: "USB setup & tips" },
+];
+
 export default function Navbar() {
   const { user, logout, pendingCount, refreshPendingCount } = useStore();
   const location = useLocation();
@@ -42,7 +48,12 @@ export default function Navbar() {
     return () => clearInterval(id);
   }, [user?.role, refreshPendingCount]);
 
-  const links = user.role === "child" ? CHILD_NAV : PARENT_NAV;
+  const links =
+    user.role === "parent"
+      ? PARENT_NAV
+      : isSelfServeProfile(user.profile)
+        ? SELF_SERVE_NAV
+        : CHILD_NAV;
   const isActive = (path) => location.pathname === path;
   const badge = getProfileMeta(user.profile, user.role);
 

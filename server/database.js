@@ -29,13 +29,19 @@ db.exec(`
   );
 `);
 
+export const VALID_PROFILES = ['yoto', 'dap', 'sebastiano'];
+export const ADULT_PROFILES = new Set(['sebastiano']);
+export function isAdultProfile(profile) {
+  return ADULT_PROFILES.has(profile);
+}
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     username TEXT UNIQUE NOT NULL,
     pin TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('parent', 'child')),
-    profile TEXT CHECK(profile IN ('yoto', 'dap')),
+    profile TEXT CHECK(profile IN ('yoto', 'dap', 'sebastiano')),
     display_name TEXT,
     avatar_emoji TEXT DEFAULT '👤',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -44,7 +50,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS requests (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
-    profile TEXT NOT NULL CHECK(profile IN ('yoto', 'dap')),
+    profile TEXT NOT NULL CHECK(profile IN ('yoto', 'dap', 'sebastiano')),
     title TEXT NOT NULL,
     url TEXT,
     type TEXT NOT NULL CHECK(type IN ('music', 'audiobook', 'video')),
@@ -343,6 +349,95 @@ const migrations = [
       `);
     },
   },
+  {
+    version: 10,
+    up() {
+      // Add 'sebastiano' (Denon USB music system) to the profile CHECK
+      // constraints on users and requests. SQLite requires rebuilding the
+      // tables in place to widen a CHECK constraint.
+      const needsSebastiano = (table) => {
+        const row = db
+          .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
+          .get(table);
+        return !!row && !row.sql.includes("'sebastiano'");
+      };
+
+      const rebuildUsers = needsSebastiano('users');
+      const rebuildRequests = needsSebastiano('requests');
+      if (!rebuildUsers && !rebuildRequests) return;
+
+      const existingCols = (table) =>
+        db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name).join(', ');
+
+      db.pragma('foreign_keys = OFF');
+      try {
+        db.transaction(() => {
+          if (rebuildUsers) {
+            const cols = existingCols('users');
+            db.exec(`
+              CREATE TABLE users_new (
+                id TEXT PRIMARY KEY,
+                username TEXT UNIQUE NOT NULL,
+                pin TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('parent', 'child')),
+                profile TEXT CHECK(profile IN ('yoto', 'dap', 'sebastiano')),
+                display_name TEXT,
+                avatar_emoji TEXT DEFAULT '👤',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                credentials_changed_at INTEGER NOT NULL DEFAULT 0
+              );
+              INSERT INTO users_new (${cols}) SELECT ${cols} FROM users;
+              DROP TABLE users;
+              ALTER TABLE users_new RENAME TO users;
+            `);
+          }
+          if (rebuildRequests) {
+            const cols = existingCols('requests');
+            db.exec(`
+              CREATE TABLE requests_new (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                profile TEXT NOT NULL CHECK(profile IN ('yoto', 'dap', 'sebastiano')),
+                title TEXT NOT NULL,
+                url TEXT,
+                type TEXT NOT NULL CHECK(type IN ('music', 'audiobook', 'video')),
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'downloading', 'completed', 'failed')),
+                search_query TEXT NOT NULL,
+                thumbnail TEXT,
+                duration TEXT,
+                approved_by TEXT,
+                approved_at DATETIME,
+                rejected_reason TEXT,
+                downloaded_at DATETIME,
+                file_path TEXT,
+                file_size_bytes INTEGER,
+                error_message TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                artist TEXT,
+                track_key TEXT,
+                files TEXT,
+                synced_at DATETIME,
+                FOREIGN KEY (user_id) REFERENCES users(id),
+                FOREIGN KEY (approved_by) REFERENCES users(id)
+              );
+              INSERT INTO requests_new (${cols}) SELECT ${cols} FROM requests;
+              DROP TABLE requests;
+              ALTER TABLE requests_new RENAME TO requests;
+              CREATE INDEX idx_requests_status ON requests(status);
+              CREATE INDEX idx_requests_profile ON requests(profile);
+              CREATE INDEX idx_requests_created ON requests(created_at);
+              CREATE INDEX idx_requests_title ON requests(title);
+              CREATE INDEX idx_requests_artist ON requests(artist);
+              CREATE INDEX idx_requests_track_key ON requests(track_key);
+            `);
+          }
+        })();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+    },
+  },
 ];
 
 const applied = new Set(
@@ -513,17 +608,21 @@ export function getRequestsByProfile(profile) {
   `).all(profile).map(parseRequestRow);
 }
 
-// Completed tracks on the other device profile that aren't already completed or
-// in-flight on the caller's profile — powers "Sister's picks" discovery.
+// Completed tracks on the other kid's device profile that aren't already
+// completed or in-flight on the caller's profile — powers "Sister's picks".
+// Adult profiles (e.g. Sebastiano) are never surfaced into kids' discovery.
 export function getFamilyLibrary(targetProfile) {
+  if (!['yoto', 'dap'].includes(targetProfile)) return [];
+  const otherKidProfile = targetProfile === 'yoto' ? 'dap' : 'yoto';
+
   const rows = db.prepare(`
     SELECT r.*, u.display_name AS requester_name, u.avatar_emoji AS requester_avatar
     FROM requests r
     LEFT JOIN users u ON r.user_id = u.id
     WHERE r.status = 'completed'
-      AND r.profile <> ?
+      AND r.profile = ?
     ORDER BY COALESCE(r.downloaded_at, r.created_at) DESC
-  `).all(targetProfile).map(parseRequestRow);
+  `).all(otherKidProfile).map(parseRequestRow);
 
   // Exclude tracks already present or in-flight on targetProfile
   const existingKeys = new Set(
@@ -715,6 +814,7 @@ export function getAnalytics() {
 
   const yotoCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE profile = 'yoto'").get().count;
   const dapCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE profile = 'dap'").get().count;
+  const sebastianoCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE profile = 'sebastiano'").get().count;
 
   const musicCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE type = 'music'").get().count;
   const audiobookCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE type = 'audiobook'").get().count;
@@ -791,7 +891,7 @@ export function getAnalytics() {
     completedThisWeek,
     completedLastWeek,
     avgCompletionSeconds,
-    byProfile: { yoto: yotoCount, dap: dapCount },
+    byProfile: { yoto: yotoCount, dap: dapCount, sebastiano: sebastianoCount },
     byType: { music: musicCount, audiobook: audiobookCount, video: videoCount },
     requestsByDay,
     topArtists,

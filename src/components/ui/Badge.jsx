@@ -17,6 +17,8 @@ const tones = {
     "bg-[var(--yoto-soft)] text-[var(--yoto)] border-[var(--yoto-soft)]",
   dap:
     "bg-[var(--dap-soft)] text-[var(--dap)] border-[var(--dap-soft)]",
+  sebastiano:
+    "bg-[var(--sebastiano-soft)] text-[var(--sebastiano)] border-[var(--sebastiano-soft)]",
 };
 
 export default function Badge({

@@ -1074,4 +1074,84 @@ describe('self-serve & parent enhancements', () => {
     delete process.env.NOTIFY_EMAIL;
     delete process.env.RESEND_FROM;
   });
+
+  it('auto-approves and downloads Sebastiano requests unfiltered without leaking into kids library', async () => {
+    const createdUser = await request(app)
+      .post('/api/users')
+      .set('X-Session-Id', parentSession)
+      .send({
+        username: 'sebastiano',
+        pin: '7777',
+        profile: 'sebastiano',
+        displayName: 'Sebastiano',
+        avatarEmoji: '🔊',
+      });
+    expect(createdUser.status).toBe(201);
+    expect(createdUser.body.profile).toBe('sebastiano');
+
+    const sebSession = await login('sebastiano', '7777');
+
+    // Can request explicit/kid-blocked-keyword music and it auto-approves immediately
+    const reqRes = await request(app)
+      .post('/api/requests')
+      .set('X-Session-Id', sebSession)
+      .send({
+        profile: 'sebastiano',
+        title: 'Pink Floyd - Scary Time (Explicit)',
+        url: 'https://www.youtube.com/watch?v=ZbZSe6N_BXs',
+        type: 'music',
+        searchQuery: 'pink floyd',
+      });
+    expect(reqRes.status).toBe(200);
+    expect(reqRes.body.status).toBe('approved');
+
+    // Cannot submit to a kid's profile
+    const crossProfile = await request(app)
+      .post('/api/requests')
+      .set('X-Session-Id', sebSession)
+      .send({
+        profile: 'yoto',
+        title: 'Wrong Profile Song',
+        url: 'https://www.youtube.com/watch?v=ZbZSe6N_BXs',
+        type: 'music',
+        searchQuery: 'wrong',
+      });
+    expect(crossProfile.status).toBe(403);
+
+    // Can retry his own failed download
+    db.prepare("UPDATE requests SET status = 'failed' WHERE id = ?").run(reqRes.body.id);
+    const retryRes = await request(app)
+      .post(`/api/requests/${reqRes.body.id}/retry`)
+      .set('X-Session-Id', sebSession)
+      .send({ force: true });
+    expect(retryRes.status).toBe(200);
+    expect(retryRes.body.status).toBe('approved');
+
+    // Completed Sebastiano track bundles into Music/<Artist>/ and NEVER appears in kids' family library
+    const sebDir = path.join(process.env.DOWNLOAD_DIR, 'sebastiano');
+    fs.mkdirSync(sebDir, { recursive: true });
+    const fileName = 'Pink Floyd - Scary Time.mp3';
+    fs.writeFileSync(path.join(sebDir, fileName), Buffer.from('ID3-denon-audio'));
+    db.prepare(
+      "UPDATE requests SET status = 'completed', file_path = ?, file_size_bytes = 2048 WHERE id = ?",
+    ).run(`/api/downloads/sebastiano/${fileName}`, reqRes.body.id);
+
+    const kidFamily = await request(app)
+      .get('/api/library/family')
+      .set('X-Session-Id', freshChildSession);
+    expect(kidFamily.status).toBe(200);
+    expect(kidFamily.body.some((r) => r.id === reqRes.body.id)).toBe(false);
+
+    const bundle = await request(app)
+      .get(`/api/requests/${reqRes.body.id}/bundle`)
+      .set('X-Session-Id', sebSession)
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    expect(bundle.status).toBe(200);
+    expect(bundle.body.toString('utf8')).toContain('Music/Pink Floyd/Pink Floyd - Scary Time.mp3');
+  });
 });

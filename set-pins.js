@@ -56,7 +56,12 @@ console.log('\n🔑 JamJar PIN Manager\n');
 console.log('Current accounts:');
 users.forEach(u => {
   const label = u.display_name || u.username;
-  const role = u.role === 'parent' ? '👨‍👩‍👧‍👦 Parent' : `👶 Child (${u.profile})`;
+  const role =
+    u.role === 'parent'
+      ? '👨‍👩‍👧‍👦 Parent'
+      : u.profile === 'sebastiano'
+        ? '🔊 Self-serve (sebastiano)'
+        : `👶 Child (${u.profile})`;
   console.log(`  ${role}  — ${u.username} (${label})`);
 });
 console.log('');

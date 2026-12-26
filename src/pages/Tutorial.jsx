@@ -20,10 +20,13 @@ import {
   Laptop,
   Film,
   Download,
+  Speaker,
+  HardDrive,
+  FolderTree,
 } from "lucide-react";
 import { Link as RouterLink } from "react-router-dom";
 import useStore from "../store/useStore";
-import { getProfileMeta } from "../config/profiles";
+import { getProfileMeta, isSelfServeProfile } from "../config/profiles";
 import { Card, SectionHeader, Button, Badge, cx } from "../components/ui";
 
 function StepList({ items, accent = "var(--brand)" }) {
@@ -85,13 +88,112 @@ function Callout({ icon: Icon = AlertCircle, tone = "info", children }) {
 
 export default function Tutorial() {
   const user = useStore((s) => s.user);
-  const isChild = user?.role === "child";
-  const childProfile = isChild ? user?.profile : null;
+  const isParent = user?.role === "parent";
+  const isSelfServeAdult = !isParent && isSelfServeProfile(user?.profile);
+  const isChild = user?.role === "child" && !isSelfServeAdult;
+  const userProfile = !isParent ? user?.profile : null;
   const [showAllGuides, setShowAllGuides] = useState(false);
 
-  const showYoto = !childProfile || childProfile === "yoto" || showAllGuides;
-  const showDap = !childProfile || childProfile === "dap" || showAllGuides;
+  const showYoto = !userProfile || userProfile === "yoto" || showAllGuides;
+  const showDap = !userProfile || userProfile === "dap" || showAllGuides;
+  const showDenon = !userProfile || userProfile === "sebastiano" || showAllGuides;
   const profileMeta = getProfileMeta(user?.profile, user?.role);
+
+  const denonGuide = (
+    <Card padding="md" className="border-[var(--success-border)]">
+      <SectionHeader
+        title="Denon USB music guide"
+        description="How to download your music from JamJar and play it from a USB stick on your Denon system."
+        action={
+          <Badge tone="sebastiano" size="sm">
+            <Speaker className="w-3 h-3" /> Sebastiano's Denon
+          </Badge>
+        }
+      />
+
+      <StepList
+        items={[
+          {
+            title: "Search or paste any song or YouTube playlist",
+            desc: "Open Add music, search an artist/song or paste a YouTube link or playlist. Your requests are auto-approved and start downloading immediately as high-quality MP3s with ID3v2.3 tags and cover art.",
+          },
+          {
+            title: "Download from My music",
+            desc: "Once ready, tap Download on a single track or tap “Grab all new (.zip)” to download every new song in one click — already organized into Music/Artist folders.",
+          },
+          {
+            title: "Unzip the download",
+            desc: "Denon systems can't read inside .zip files. On Windows, right-click the .zip → Extract All. On Mac, double-click it to unpack the Music folder.",
+          },
+          {
+            title: "Copy to your FAT32 USB stick",
+            desc: "Plug your USB stick into your computer and drag the Music folder (or individual .mp3 files) onto the stick.",
+          },
+          {
+            title: "Safely eject the USB stick",
+            desc: "Right-click the USB drive → Eject (or drag it to Trash on Mac) and wait for the safe-to-remove message before unplugging.",
+          },
+          {
+            title: "Plug into the Denon and press USB",
+            desc: "Insert the stick into the front USB port on your Denon system, switch the input/source to USB, and browse by folder or artist using the remote (or HEOS app if supported).",
+          },
+          {
+            title: "Mark as On Denon USB",
+            desc: "Tap “Mark on Denon USB” in JamJar after copying so next time “Grab all new (.zip)” only downloads the songs you haven't copied yet.",
+          },
+        ]}
+        accent="var(--sebastiano)"
+      />
+
+      <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
+          <div className="flex items-center gap-2 mb-2 text-[var(--sebastiano)]">
+            <HardDrive className="w-4 h-4" />
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              USB stick format (important!)
+            </p>
+          </div>
+          <ul className="text-xs text-[var(--text-muted)] space-y-1.5 leading-snug">
+            <li>
+              • <strong>Use FAT32:</strong> Most Denon systems (D-M41, CEOL, AVR receivers) require <strong>FAT32</strong> (or FAT16) — they won't read <strong>NTFS</strong> or <strong>exFAT</strong> sticks.
+            </li>
+            <li>
+              • <strong>Stick size:</strong> Standard 8 GB – 32 GB USB drives work out of the box. Larger drives (64 GB+) usually ship as exFAT and must be reformatted to FAT32 first.
+            </li>
+            <li>
+              • <strong>Format check:</strong> On Windows, right-click the drive → Properties → File system. On Mac, open Disk Utility → select the USB → Erase → <em>MS-DOS (FAT)</em> (warning: erasing wipes the stick).
+            </li>
+          </ul>
+        </div>
+
+        <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
+          <div className="flex items-center gap-2 mb-2 text-[var(--sebastiano)]">
+            <FolderTree className="w-4 h-4" />
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              Folder layout & playback tips
+            </p>
+          </div>
+          <ul className="text-xs text-[var(--text-muted)] space-y-1.5 leading-snug">
+            <li>
+              • <strong>Tidy folders:</strong> JamJar's ZIP groups tracks as <code>Music/Artist/Artist - Title.mp3</code>, which makes scrolling on the Denon front display quick and predictable.
+            </li>
+            <li>
+              • <strong>Playlists & albums:</strong> Paste a full YouTube playlist URL in <em>Paste YouTube / playlist</em> to download multiple tracks at once.
+            </li>
+            <li>
+              • <strong>Shuffle / Repeat:</strong> Use the <em>Random</em> or <em>Repeat</em> buttons on the Denon remote to shuffle across all folders or repeat one artist folder.
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <Callout tone="warning">
+        <strong>Denon says “No Connection” or “Unsupported”?</strong> Double-check that the USB stick is formatted as{" "}
+        <strong>FAT32</strong> (not exFAT/NTFS) and that you unzipped the <code>.zip</code> file so actual{" "}
+        <code>.mp3</code> files are on the stick. On a Mac, hidden <code>._*</code> files can safely be skipped by the Denon.
+      </Callout>
+    </Card>
+  );
 
   const yotoGuide = (
     <Card padding="md" className="border-[var(--warning-border)]">
@@ -159,15 +261,21 @@ export default function Tutorial() {
       <header className="flex items-start justify-between gap-4 flex-wrap">
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
-            {isChild ? `How to use JamJar & ${profileMeta.label}` : "How JamJar works"}
+            {isSelfServeAdult
+              ? "Sebastiano's Denon USB Guide"
+              : isChild
+                ? `How to use JamJar & ${profileMeta.label}`
+                : "How JamJar works"}
           </h1>
           <p className="text-sm text-[var(--text-muted)] mt-1 max-w-xl">
-            {isChild
-              ? `Everything you need to ask for songs & audiobooks and copy them to ${profileMeta.definiteLabel}.`
-              : "Request songs, videos and audiobooks for Cristina's Yoto or Izzy's DAP. Here's the end-to-end flow plus device-specific guides."}
+            {isSelfServeAdult
+              ? "Download music automatically and copy it onto a USB stick for your Denon system."
+              : isChild
+                ? `Everything you need to ask for songs & audiobooks and copy them to ${profileMeta.definiteLabel}.`
+                : "Request songs, videos and audiobooks for Cristina's Yoto, Izzy's DAP, or Sebastiano's Denon USB."}
           </p>
         </motion.div>
-        {isChild && (
+        {!isParent && (
           <Button
             size="sm"
             variant="ghost"
@@ -182,14 +290,25 @@ export default function Tutorial() {
       <Card padding="md">
         <SectionHeader
           title="Quick start"
-          description="Three steps that work for every request."
+          description={
+            isSelfServeAdult
+              ? "Three quick steps from YouTube to your Denon USB stick."
+              : "Three steps that work for every request."
+          }
         />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {[
-            { icon: Sparkles, title: "1. Request", body: "Pick Music, Audiobook, or Video — search, paste a YouTube link/playlist, or browse what's already in the family library." },
-            { icon: ListMusic, title: "2. Review", body: isChild ? "A grown-up approves your request (and uploads audiobook files)." : "Parents approve or reject from the Triage tab on the dashboard." },
-            { icon: Upload, title: "3. Enjoy", body: "Tap Download (or “Grab all new .zip”) from My requests, copy to your player, and mark it On device!" },
-          ].map((s) => (
+          {(isSelfServeAdult
+            ? [
+                { icon: Sparkles, title: "1. Pick music", body: "Search any song or artist, or paste a YouTube video or playlist link in Add music." },
+                { icon: Download, title: "2. Auto-downloads", body: "No approval needed — JamJar downloads high-quality MP3s with ID3v2.3 tags automatically." },
+                { icon: Speaker, title: "3. Copy to USB", body: "Tap “Grab all new (.zip)” in My music, unzip to your FAT32 USB stick, and play on your Denon." },
+              ]
+            : [
+                { icon: Sparkles, title: "1. Request", body: "Pick Music, Audiobook, or Video — search, paste a YouTube link/playlist, or browse what's already in the family library." },
+                { icon: ListMusic, title: "2. Review", body: isChild ? "A grown-up approves your request (and uploads audiobook files)." : "Parents approve or reject from the Triage tab on the dashboard (Sebastiano's Denon auto-approves)." },
+                { icon: Upload, title: "3. Enjoy", body: "Tap Download (or “Grab all new .zip”) from My requests, copy to your player, and mark it On device!" },
+              ]
+          ).map((s) => (
             <div key={s.title} className="flex flex-col items-start gap-2 p-3 bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
               <s.icon className="w-5 h-5 text-[var(--brand)]" />
               <p className="font-semibold text-[var(--text-primary)] text-sm">{s.title}</p>
@@ -199,19 +318,24 @@ export default function Tutorial() {
         </div>
         <div className="mt-4">
           <Button as={RouterLink} to="/" variant="primary" iconLeft={<Sparkles className="w-4 h-4" />}>
-            Start a new request
+            {isSelfServeAdult ? "Add music now" : "Start a new request"}
           </Button>
         </div>
       </Card>
 
-      {/* Personalized device guide right at the top for kids */}
-      {childProfile === "yoto" && yotoGuide}
+      {/* Personalized device guide right at the top for single-device accounts */}
+      {userProfile === "yoto" && yotoGuide}
+      {userProfile === "sebastiano" && denonGuide}
 
       {/* Music */}
       <Card padding="md">
         <SectionHeader
           title="Requesting music"
-          description="Three ways to find a track — search, paste a link/playlist, or borrow from your sister."
+          description={
+            isSelfServeAdult
+              ? "Two quick ways to grab tracks — search or paste a YouTube link/playlist."
+              : "Three ways to find a track — search, paste a link/playlist, or borrow from your sister."
+          }
           action={<Badge tone="brand" size="sm"><Music className="w-3 h-3" /> Auto-downloads</Badge>}
         />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -255,14 +379,15 @@ export default function Tutorial() {
         </Callout>
       </Card>
 
-      {/* Audiobooks */}
+      {/* Audiobooks (hidden for Sebastiano unless showing all guides) */}
+      {(!isSelfServeAdult || showAllGuides) && (
       <Card padding="md">
         <SectionHeader
           title="Requesting audiobooks"
           description="Audiobooks are sourced and uploaded by a grown-up — JamJar tracks them so nothing slips through."
           action={<Badge tone="info" size="sm"><BookOpen className="w-3 h-3" /> Manual upload</Badge>}
         />
-        <div className={cx("grid grid-cols-1 gap-4", !isChild && "md:grid-cols-2")}>
+        <div className={cx("grid grid-cols-1 gap-4", isParent && "md:grid-cols-2")}>
           <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
             <h3 className="font-semibold text-sm text-[var(--text-primary)] mb-3">For kids</h3>
             <StepList
@@ -274,7 +399,7 @@ export default function Tutorial() {
               accent="var(--info)"
             />
           </div>
-          {!isChild && (
+          {isParent && (
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
               <h3 className="font-semibold text-sm text-[var(--text-primary)] mb-3">For parents</h3>
               <StepList
@@ -290,9 +415,13 @@ export default function Tutorial() {
           )}
         </div>
       </Card>
+      )}
 
       {/* Yoto (default position for parents or when showing all) */}
-      {showYoto && childProfile !== "yoto" && yotoGuide}
+      {showYoto && userProfile !== "yoto" && yotoGuide}
+
+      {/* Denon USB (default position for parents or when showing all) */}
+      {showDenon && userProfile !== "sebastiano" && denonGuide}
 
       {/* DAP — Izzy's HiBy R1 runs Rockbox dual-boot */}
       {showDap && (
@@ -534,7 +663,7 @@ export default function Tutorial() {
       )}
 
       {/* Library tips (parents) */}
-      {!isChild && (
+      {isParent && (
       <Card padding="md">
         <SectionHeader
           title="Library tips"
