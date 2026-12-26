@@ -103,6 +103,28 @@ describe('Resend email notifications', () => {
     warn.mockRestore();
   });
 
+  it('surfaces the Resend API error message when the response includes one', async () => {
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.NOTIFY_EMAIL = 'antonio@example.com';
+    process.env.RESEND_FROM = 'JamJar <alerts@example.com>';
+
+    const { axios, logger, notifications } = await load();
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const apiError = new Error('Request failed with status code 401');
+    apiError.response = { data: { statusCode: 401, message: 'API key is invalid' } };
+    axios.post.mockRejectedValueOnce(apiError);
+
+    await expect(notifications.sendEmailNotification(PAYLOAD)).resolves.toEqual({
+      sent: false,
+      error: 'API key is invalid',
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'email notification failed',
+      expect.objectContaining({ event: 'request.created', error: 'API key is invalid' }),
+    );
+    warn.mockRestore();
+  });
+
   it('never exposes the API key in status helpers', async () => {
     process.env.RESEND_API_KEY = 're_secret_should_not_leak';
     process.env.NOTIFY_EMAIL = 'antonio@example.com';

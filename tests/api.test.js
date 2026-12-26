@@ -1060,13 +1060,15 @@ describe('self-serve & parent enhancements', () => {
     process.env.RESEND_API_KEY = 're_test_key';
     process.env.NOTIFY_EMAIL = 'antonio@example.com';
     process.env.RESEND_FROM = 'JamJar <alerts@example.com>';
-    axios.post.mockRejectedValueOnce(new Error('invalid api key'));
+    const apiError = new Error('Request failed with status code 401');
+    apiError.response = { data: { message: 'API key is invalid' } };
+    axios.post.mockRejectedValueOnce(apiError);
 
     const res = await request(app)
       .post('/api/settings/email/test')
       .set('X-Session-Id', parentSession);
     expect(res.status).toBe(502);
-    expect(res.body.error).toMatch(/invalid api key/);
+    expect(res.body.error).toMatch(/API key is invalid/);
 
     delete process.env.RESEND_API_KEY;
     delete process.env.NOTIFY_EMAIL;

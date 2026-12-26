@@ -59,6 +59,16 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+function notificationErrorMessage(err) {
+  const data = err?.response?.data;
+  if (typeof data === 'string' && data.trim()) return data.trim();
+  if (data && typeof data === 'object') {
+    if (typeof data.message === 'string' && data.message.trim()) return data.message.trim();
+    if (typeof data.error === 'string' && data.error.trim()) return data.error.trim();
+  }
+  return err?.message || 'notification failed';
+}
+
 function emailRecipients(notifyEmail) {
   return notifyEmail
     .split(',')
@@ -160,8 +170,9 @@ export async function sendEmailNotification({ title, message, event }) {
     );
     return { sent: true };
   } catch (err) {
-    logger.warn('email notification failed', { event, error: err.message });
-    return { sent: false, error: err.message };
+    const error = notificationErrorMessage(err);
+    logger.warn('email notification failed', { event, error });
+    return { sent: false, error };
   }
 }
 
