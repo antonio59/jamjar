@@ -14,6 +14,7 @@ Full-stack family music request app with Express, SQLite, and React.
 - Clean-version-only music: explicit/age-restricted results are filtered out and labelled clean edits ranked first
 - PIN-based authentication (simple, family-friendly)
 - Dark mode + toast notifications
+- Optional request alerts via webhook (ntfy.sh, Discord, Slack, JSON) and/or Resend email
 - Analytics dashboard with metrics
 
 ## Quick Start
@@ -61,7 +62,15 @@ YTDLP_COOKIES_FILE=./cookies.txt
 FFMPEG_PATH=/opt/homebrew/bin/ffmpeg  # optional — used by yt-dlp's audio postprocessing
 TYPESAFE_API_KEY=                  # optional — AI clean-version check via TypeSafe (Jev)
 TYPESAFE_CLEAN_THRESHOLD=0.5       # optional — noul probability floor for unlabelled tracks
+WEBHOOK_URL=                       # optional — ntfy.sh / Discord / Slack / JSON webhook
+RESEND_API_KEY=                    # optional — Resend API key for email alerts
+NOTIFY_EMAIL=                      # optional — inbox that receives request emails
+RESEND_FROM=                       # optional — verified Resend sender, e.g. JamJar <alerts@your-domain.example>
 ```
+
+Webhook and Resend email notifications are independent: either, both, or neither
+can be configured. Parent → Settings shows whether Resend is ready (never the
+API key) and can send a test email.
 
 Files are named `Artist - Title.mp3` (numbered on collision) and tagged via
 ID3, so libraries stay tidy on both the DAP and Yoto. Video requests are
