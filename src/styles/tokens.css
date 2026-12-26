@@ -33,8 +33,8 @@
   /* ── Profile accents (used sparingly, only for profile identity) ──────── */
   --yoto: #d97706;
   --yoto-soft: #fef3c7;
-  --ipod: #2563eb;
-  --ipod-soft: #dbeafe;
+  --dap: #2563eb;
+  --dap-soft: #dbeafe;
 
   /* ── Semantic ─────────────────────────────────────────────────────────── */
   --success: #15803d;
@@ -108,8 +108,8 @@ html.dark {
   --brand-on: #14131a;
   --yoto: #fbbf24;
   --yoto-soft: #3d2c0d;
-  --ipod: #60a5fa;
-  --ipod-soft: #0c2347;
+  --dap: #60a5fa;
+  --dap-soft: #0c2347;
   --success: #4ade80;
   --success-soft: #0e2818;
   --success-border: #166534;
@@ -146,4 +146,49 @@ html.dark {
   --shadow-lg: 0 12px 24px -6px rgb(0 0 0 / 50%);
   --shadow-xl: 0 24px 48px -12px rgb(0 0 0 / 60%);
   --ring-focus: 0 0 0 3px rgb(167 139 250 / 30%);
+}
+
+/* ── Profile-tinted themes (kid sessions feel personal & distinct) ──────── */
+html[data-profile="yoto"] {
+  --brand: #d97706;
+  --brand-hover: #b45309;
+  --brand-active: #92400e;
+  --brand-soft: #fef3c7;
+  --brand-soft-strong: #fde68a;
+  --brand-on: #fff;
+  --border-focus: #d97706;
+  --ring-focus: 0 0 0 3px rgb(217 119 6 / 22%);
+}
+
+html.dark[data-profile="yoto"] {
+  --brand: #fbbf24;
+  --brand-hover: #f59e0b;
+  --brand-active: #d97706;
+  --brand-soft: #3d2c0d;
+  --brand-soft-strong: #5c3f10;
+  --brand-on: #14131a;
+  --border-focus: #fbbf24;
+  --ring-focus: 0 0 0 3px rgb(251 191 36 / 30%);
+}
+
+html[data-profile="dap"] {
+  --brand: #2563eb;
+  --brand-hover: #1d4ed8;
+  --brand-active: #1e40af;
+  --brand-soft: #dbeafe;
+  --brand-soft-strong: #bfdbfe;
+  --brand-on: #fff;
+  --border-focus: #2563eb;
+  --ring-focus: 0 0 0 3px rgb(37 99 235 / 22%);
+}
+
+html.dark[data-profile="dap"] {
+  --brand: #60a5fa;
+  --brand-hover: #3b82f6;
+  --brand-active: #2563eb;
+  --brand-soft: #0c2347;
+  --brand-soft-strong: #153566;
+  --brand-on: #14131a;
+  --border-focus: #60a5fa;
+  --ring-focus: 0 0 0 3px rgb(96 165 250 / 30%);
 }

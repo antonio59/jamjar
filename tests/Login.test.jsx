@@ -38,7 +38,7 @@ const PROFILES = [
   {
     username: 'isabella',
     role: 'child',
-    profile: 'ipod',
+    profile: 'dap',
     display_name: 'Isabella',
     avatar_emoji: '🐰',
   },

@@ -63,6 +63,9 @@ function setStore(overrides = {}) {
     getAccessToken: vi.fn().mockResolvedValue('tok'),
     approveRequest: vi.fn().mockResolvedValue({}),
     rejectRequest: vi.fn().mockResolvedValue({}),
+    renameRequest: vi.fn().mockResolvedValue({}),
+    setRequestSynced: vi.fn().mockResolvedValue({}),
+    downloadBundle: vi.fn().mockResolvedValue({}),
     deleteRequest: vi.fn().mockResolvedValue({}),
     markUploaded: vi.fn().mockResolvedValue({}),
     retryDownload: vi.fn().mockResolvedValue({}),
@@ -146,15 +149,38 @@ describe('Dashboard — parent', () => {
 });
 
 describe('Dashboard — child', () => {
-  it('shows a simplified My requests view', async () => {
+  it('shows a simplified My requests view with ready-to-grab pills and rejection notes', async () => {
+    const READY_WITH_FILE = {
+      ...DONE,
+      file_path: '/api/downloads/yoto/Done Song.mp3',
+    };
+    const REJECTED = {
+      id: 'r3',
+      title: 'Too Spooky Song',
+      profile: 'yoto',
+      type: 'music',
+      status: 'rejected',
+      rejected_reason: 'A bit too scary for bedtime',
+    };
+    const setRequestSynced = vi.fn().mockResolvedValue({});
     setStore({
       user: CHILD,
-      getRequests: vi.fn().mockResolvedValue([DONE]),
+      getRequests: vi.fn().mockResolvedValue([READY_WITH_FILE, REJECTED]),
+      setRequestSynced,
     });
     render(<Dashboard />);
 
     expect(await screen.findByText('My requests')).toBeInTheDocument();
     expect(await screen.findByText(/Done Song/)).toBeInTheDocument();
+    // Kids see why a request was rejected
+    expect(screen.getByText(/A bit too scary for bedtime/)).toBeInTheDocument();
+    // Kids see the one-click ZIP banner for unsynced items
+    expect(screen.getByRole('button', { name: /Grab all new/i })).toBeInTheDocument();
+    // Kids can mark a track as on their device
+    fireEvent.click(screen.getByRole('button', { name: /Mark on Yoto/i }));
+    await waitFor(() =>
+      expect(setRequestSynced).toHaveBeenCalledWith('r2', true),
+    );
     // No parent-only chrome
     expect(screen.queryByText('Triage')).not.toBeInTheDocument();
     expect(screen.queryByText('Awaiting approval')).not.toBeInTheDocument();

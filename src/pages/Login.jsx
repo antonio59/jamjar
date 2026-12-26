@@ -2,19 +2,11 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import useStore from "../store/useStore";
 import api from "../api/client";
+import { getProfileMeta } from "../config/profiles";
 import { ArrowLeft, Check, RotateCcw } from "lucide-react";
 
 const MIN_PIN = 4;
 const MAX_PIN = 8;
-
-// Card gradient per device/role — matches each kid's player colour elsewhere
-const CARD_COLORS = {
-  parent: "from-violet-500 to-purple-700",
-  yoto: "from-amber-400 to-orange-500",
-  ipod: "from-sky-400 to-blue-600",
-};
-
-const PROFILE_TAGS = { yoto: "Yoto", ipod: "iPod", parent: "Grown-up" };
 
 function greeting() {
   const h = new Date().getHours();
@@ -217,7 +209,7 @@ export default function Login() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             {(profiles || []).map((profile, i) => {
-              const key = profile.role === "parent" ? "parent" : profile.profile;
+              const meta = getProfileMeta(profile.profile, profile.role);
               return (
                 <motion.button
                   key={profile.username}
@@ -227,7 +219,7 @@ export default function Login() {
                   whileHover={{ scale: 1.06, rotate: i % 2 ? 1.5 : -1.5 }}
                   whileTap={{ scale: 0.94 }}
                   onClick={() => setSelectedProfile(profile)}
-                  className={`bg-gradient-to-br ${CARD_COLORS[key] || CARD_COLORS.parent} p-7 rounded-3xl shadow-[var(--shadow-xl)] text-white flex flex-col items-center gap-3 cursor-pointer`}
+                  className={`bg-gradient-to-br ${meta.cardGradient} p-7 rounded-3xl shadow-[var(--shadow-xl)] text-white flex flex-col items-center gap-3 cursor-pointer`}
                 >
                   <span className="text-7xl drop-shadow-lg select-none">
                     {profile.avatar_emoji || "🎵"}
@@ -236,7 +228,7 @@ export default function Login() {
                     {profile.display_name || profile.username}
                   </span>
                   <span className="text-xs font-semibold uppercase tracking-wider bg-white/20 rounded-full px-3 py-1">
-                    {PROFILE_TAGS[key] || "Family"}
+                    {meta.label}
                   </span>
                 </motion.button>
               );

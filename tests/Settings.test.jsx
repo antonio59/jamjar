@@ -43,8 +43,12 @@ beforeEach(() => {
   mocks = {
     getUsers: vi.fn().mockResolvedValue([PARENT, KID]),
     createChild: vi.fn().mockResolvedValue({}),
+    updateChild: vi.fn().mockResolvedValue({}),
     setUserPin: vi.fn().mockResolvedValue({}),
     deleteChild: vi.fn().mockResolvedValue({}),
+    getSettings: vi.fn().mockResolvedValue({ webhookUrl: '', envWebhookConfigured: false }),
+    updateSettings: vi.fn().mockResolvedValue({ webhookUrl: 'https://ntfy.sh/test' }),
+    testWebhook: vi.fn().mockResolvedValue({ success: true }),
     logout: vi.fn().mockResolvedValue({}),
     showToast: vi.fn(),
   };
@@ -155,5 +159,34 @@ describe('Settings', () => {
       expect(mocks.setUserPin).toHaveBeenCalledWith('u-parent', '9999'),
     );
     await waitFor(() => expect(mocks.logout).toHaveBeenCalled());
+  });
+
+  it('edits a child display name and saves webhook settings', async () => {
+    render(<Settings />);
+    await screen.findByText('Cristina');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit cristina' }));
+    fireEvent.change(screen.getByDisplayValue('Cristina'), {
+      target: { value: 'Cris' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(mocks.updateChild).toHaveBeenCalledWith('u-kid', {
+        displayName: 'Cris',
+        avatarEmoji: '🦊',
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText(/Webhook URL/i), {
+      target: { value: 'https://ntfy.sh/jamjar-family' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save webhook/i }));
+
+    await waitFor(() =>
+      expect(mocks.updateSettings).toHaveBeenCalledWith({
+        webhookUrl: 'https://ntfy.sh/jamjar-family',
+      }),
+    );
   });
 });

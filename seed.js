@@ -19,8 +19,8 @@ try {
   createUser('cristina', cristinaPin, 'child', 'yoto', 'Cristina', '👧');
   console.log('✅ Cristina (Yoto) account created');
 
-  createUser('isabella', isabellaPin, 'child', 'ipod', 'Isabella', '👩');
-  console.log('✅ Isabella (iPod) account created');
+  createUser('isabella', isabellaPin, 'child', 'dap', 'Isabella', '👩');
+  console.log('✅ Isabella (DAP) account created');
 
   console.log('\n🎉 Database seeded successfully!');
 } catch (error) {

@@ -7,14 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **iPod → DAP rename**
+  - Izzy's device is now a HiBy R1 running Rockbox (dual-boot), so the `ipod` profile key becomes `dap` throughout — API, UI ("Izzy's DAP"), download folder, CSS tokens and database CHECK constraints (migration v8 rebuilds the `users` and `requests` tables in place and rewrites stored `/api/downloads/ipod/…` paths)
+  - `downloads/ipod/` renamed to `downloads/dap/` on disk
+- **Video requests are no longer device-bound**
+  - Neither player can play video, so Video is offered on both profiles and the file downloads straight to the computer as-is (mp4 preferred, ≤720p) — the ffmpeg → Rockbox-MPEG transcode is gone, and the `converting` progress stage no longer fires for video
+
 ### Added
 
-- **Video requests for the iPod**
-  - New "Video" type in the request flow (iPod profile only — the Yoto has no screen)
-  - yt-dlp downloads the video (preferring ≤720p/≤30fps sources), then ffmpeg converts it to a Rockbox-playable `.mpg` (MPEG-2 at 320×240 + MP2 audio)
+- **Video requests**
+  - New "Video" type in the request flow — available on either profile since it's a computer download, not a device file
+  - yt-dlp downloads the video (preferring ≤720p mp4 sources) and ships the container it lands in
   - Video requests share the approval queue, retry and duplicate plumbing with music; a music MP3 no longer satisfies a video request for the same track
   - Dashboard previews videos with a real `<video>` player and downloads keep their stored extension
-  - `FFMPEG_PATH` env var overrides binary detection; ffmpeg reported on `/api/health/details`
 
 - **Audiobook file uploads**
   - Parents attach the ripped/sourced audio files straight to an approved audiobook request (`POST /api/requests/:id/upload`, up to 50 parts / 2 GB each)
@@ -22,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Multi-part books list every part in the download dialog with numbered filenames kept in order; re-uploading replaces the earlier parts
   - "Mark uploaded" stays as the fileless fallback for books copied to a device by hand
   - nginx `client_max_body_size` raised to 2 GB in the deploy config
+
+- **Self-serve kid experience & batch ZIP sync**
+  - Streaming ZIP downloads (`GET /api/requests/:id/bundle`, `POST /api/downloads/bundle`) bundle multi-part audiobooks or multiple new tracks into one ZIP — automatically organizing DAP tracks into `Music/<Artist>/` and `Audiobooks/<Title>/` with `cover.jpg` included
+  - Device sync tracking (`synced_at` via DB migration v9, `POST /api/requests/:id/synced`) lets kids mark tracks as "On Yoto" / "On DAP" and filter by **Ready to grab**
+  - One-tap direct downloads (with optional rename icon) and a multi-part chapter selector in the dashboard audio preview player
+  - Streamlined Request screen with always-visible Music / Audiobook / Video cards (fixing kids skipping the type step), debounced race-safe search, YouTube playlist track picker (`GET /api/playlist-info`), free public-domain LibriVox audiobook search (`GET /api/search/librivox`), free-text audiobook fallback, and "Sister's picks" family library browsing (`GET /api/library/family`)
+  - Personalized How It Works guides per device, profile-tinted themes (amber for Yoto, sky blue for DAP), and a mobile bottom navigation bar with a live pending count badge for parents
+
+- **Parent workflow & notifications**
+  - Inline request renaming (`PATCH /api/requests/:id`), rejection notes shown on kid rows, reason picker on list-view reject, external source preview link in Triage and Quick Approve, drag-and-drop audiobook upload with chapter ordering, and a parent "Include explicit results" toggle
+  - Edit display names & avatars in Settings (`PATCH /api/users/:id`) and optional webhook notifications (`ntfy.sh`, Discord, Slack, or generic JSON via `/api/settings`) when a kid submits a new request
+  - Fixed `POST /api/requests/retry-all-dummy` so Maintenance's "Retry all" also retries `failed` downloads
 
 ### Security
 
@@ -45,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Daily SQLite backups via `VACUUM INTO`, keeping the last 7
 
 - **Parent settings screen**
-  - Create, rename and delete child accounts; assign Yoto/iPod device
+  - Create, rename and delete child accounts; assign Yoto/DAP device
   - PIN rotation that signs the account out everywhere
 
 - **Clean-version-only music**
@@ -148,7 +167,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **PIN-Based Authentication**
   - Replaced JWT/bcrypt with simple 4-digit PIN system
-  - Pre-configured accounts: Cristina (Yoto), Isabella (iPod), Parent
+  - Pre-configured accounts: Cristina (Yoto), Isabella (DAP), Parent
   - Session-based auth with in-memory store
   - No registration flow — accounts seeded at startup
   - Much simpler for family use
@@ -247,7 +266,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **User Authentication**
   - JWT-based auth with bcrypt password hashing
   - Separate parent/child roles
-  - Profile assignment (Yoto/iPod)
+  - Profile assignment (Yoto/DAP)
 
 - **YouTube Search Integration**
   - YouTube Data API v3 support (with API key)
@@ -256,7 +275,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Download Pipeline**
   - yt-dlp integration for audio extraction
-  - Separate folders for Yoto and iPod profiles
+  - Separate folders for Yoto and DAP profiles
   - Background download processing
   - Status tracking (pending → approved → downloading → completed)
 
@@ -273,7 +292,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Analytics Dashboard**
   - Total/pending/completed/rejected counts
-  - By-profile breakdown (Yoto vs iPod)
+  - By-profile breakdown (Yoto vs DAP)
   - By-type breakdown (music vs audiobook)
   - Most requested songs leaderboard
   - Recent activity feed
@@ -281,12 +300,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Kid Request Form**
   - Search autocomplete with thumbnails
   - Music/audiobook type selector
-  - Profile-themed UI (Yoto = orange/yellow, iPod = blue/purple)
+  - Profile-themed UI (Yoto = orange/yellow, DAP = blue/purple)
   - Success feedback on submission
 
 - **Tutorial Pages**
   - Step-by-step Yoto Player guide
-  - Step-by-step iPod guide
+  - Step-by-step DAP guide
   - Kid-friendly language with emojis
   - Pro tips for each device
 

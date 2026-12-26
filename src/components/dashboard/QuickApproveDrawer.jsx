@@ -12,12 +12,12 @@ import {
   Music,
   BookOpen,
   Film,
-  ChevronLeft,
-  ChevronRight,
   Sparkles,
+  ExternalLink,
 } from "lucide-react";
 import { Drawer, Button, Badge, cx } from "../ui";
 import { thumbUrl } from "../../api/client";
+import { getProfileMeta } from "../../config/profiles";
 
 const REJECTION_REASONS = [
   { id: "age", label: "Not age-appropriate" },
@@ -206,9 +206,14 @@ export default function QuickApproveDrawer({
               </h3>
 
               <div className="flex items-center gap-1.5 flex-wrap justify-center">
-                <Badge tone={current.profile === "yoto" ? "yoto" : "ipod"} size="xs">
-                  {current.profile === "yoto" ? "📻 Yoto" : "🎧 iPod"}
-                </Badge>
+                {(() => {
+                  const meta = getProfileMeta(current.profile);
+                  return (
+                    <Badge tone={meta.tone} size="xs">
+                      {meta.emoji} {meta.label}
+                    </Badge>
+                  );
+                })()}
                 <Badge
                   tone={
                     current.type === "audiobook"
@@ -227,8 +232,27 @@ export default function QuickApproveDrawer({
                 </Badge>
               </div>
 
+              {current.requester_name && (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Asked by {current.requester_avatar ? `${current.requester_avatar} ` : ""}
+                  <strong>{current.requester_name}</strong>
+                </p>
+              )}
+
               {current.duration && current.duration !== "Unknown" && (
                 <p className="text-xs text-[var(--text-muted)]">{current.duration}</p>
+              )}
+
+              {current.url && (
+                <a
+                  href={current.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 text-xs text-[var(--brand)] hover:underline"
+                >
+                  Check source <ExternalLink className="w-3 h-3" />
+                </a>
               )}
             </div>
           </motion.div>

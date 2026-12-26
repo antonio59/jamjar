@@ -30,6 +30,8 @@ export default function Dashboard() {
     getAccessToken,
     approveRequest,
     rejectRequest,
+    renameRequest,
+    setRequestSynced,
     deleteRequest,
     markUploaded,
     retryDownload,
@@ -205,6 +207,25 @@ export default function Dashboard() {
     }
   };
 
+  const handleRename = async (id, title) => {
+    try {
+      await renameRequest(id, title);
+      showToast("Title updated", "success");
+      loadData();
+    } catch {
+      showToast("Couldn't rename — try again.", "error");
+    }
+  };
+
+  const handleToggleSynced = async (id, synced) => {
+    try {
+      await setRequestSynced(id, synced);
+      loadData();
+    } catch {
+      showToast("Couldn't update sync status — try again.", "error");
+    }
+  };
+
   const handleMarkUploaded = async (id) => {
     try {
       await markUploaded(id);
@@ -348,6 +369,7 @@ export default function Dashboard() {
                 userRole={user.role}
                 onApprove={handleApprove}
                 onReject={handleReject}
+                onRename={handleRename}
                 onDelete={handleDelete}
                 onShowUploadGuide={(req) => setUploadGuideRequest(req)}
               />
@@ -356,8 +378,11 @@ export default function Dashboard() {
               <LibraryView
                 requests={allRequests}
                 userRole={user.role}
+                userProfile={user.profile}
                 onDelete={handleDelete}
                 onRetry={handleRetry}
+                onRename={handleRename}
+                onToggleSynced={handleToggleSynced}
                 onShowUploadGuide={(req) => setUploadGuideRequest(req)}
               />
             )}
@@ -366,6 +391,7 @@ export default function Dashboard() {
                 audiobooks={needsUpload}
                 userRole={user.role}
                 onMarkUploaded={handleMarkUploaded}
+                onRename={handleRename}
                 onDelete={handleDelete}
                 onShowUploadGuide={(req) => setUploadGuideRequest(req)}
               />
@@ -385,8 +411,10 @@ export default function Dashboard() {
         <LibraryView
           requests={allRequests}
           userRole={user.role}
+          userProfile={user.profile}
           onDelete={handleDelete}
           onRetry={handleRetry}
+          onToggleSynced={handleToggleSynced}
         />
       )}
 

@@ -38,12 +38,23 @@ export default function App() {
     restoreSession().finally(() => setLoading(false));
   }, [restoreSession]);
 
+  // Apply profile-tinted accent theme for kid accounts (amber for Yoto, sky blue for DAP)
+  useEffect(() => {
+    const el = document.documentElement;
+    if (user?.role === "child" && user?.profile) {
+      el.setAttribute("data-profile", user.profile);
+    } else {
+      el.removeAttribute("data-profile");
+    }
+    return () => el.removeAttribute("data-profile");
+  }, [user?.role, user?.profile]);
+
   if (loading) return <LoadingScreen />;
   if (!isAuthenticated || !user) return <Login />;
 
   return (
     <BrowserRouter>
-      <div className="min-h-screen bg-[var(--canvas)] text-[var(--text-primary)]">
+      <div className="min-h-screen bg-[var(--canvas)] text-[var(--text-primary)] pb-20 lg:pb-0">
         <Navbar />
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
           <Suspense fallback={<RouteFallback />}>

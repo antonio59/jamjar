@@ -1,22 +1,23 @@
 import { Drawer, Button, Badge } from "../ui";
+import { getProfileMeta } from "../../config/profiles";
 import { ExternalLink, BookOpen, Upload, CheckCircle } from "lucide-react";
 
 const STEPS = {
   yoto: [
-    { title: "Find or rip the audiobook", body: "Use your preferred source — Audible, library, CD rip, etc. You'll need MP3 or M4B files." },
-    { title: "Upload the files to JamJar", body: "Tap \"Upload files\" on the request and pick all the parts — JamJar stores them so the request stays linked and anyone can grab them later." },
-    { title: "Download them back on a computer", body: "Open this request in the library, tap Download and save all the parts." },
+    { title: "Find or rip the audiobook", body: "Use your preferred source — Audible, LibriVox (free public domain), library, or CD rip. You'll need MP3 or M4B files." },
+    { title: "Drop the files onto the request", body: "Drag all chapter files into the upload box on the request (or click to browse) — JamJar sorts and stores them." },
+    { title: "Download the ZIP on a computer", body: "Tap \"Download all (.zip)\" in the library and unzip to get all the numbered chapters." },
     { title: "Open Yoto Studio", body: "Sign in at my.yotoplay.com on a computer (uploading isn't available in the app)." },
-    { title: "Create a new card", body: "Click + Create Playlist → upload the audio files one chapter at a time." },
+    { title: "Create a new card", body: "Click + Create Playlist → upload the audio files in order." },
     { title: "Link to a physical card or QR", body: "Print or attach to a card so your child can find it." },
   ],
-  ipod: [
-    { title: "Source the audiobook", body: "Buy from Audible / iTunes, rip a CD, or grab an MP3/M4A/M4B file." },
-    { title: "Upload the files to JamJar", body: "Tap \"Upload files\" on the request and pick all the parts — JamJar stores them so the request stays linked and anyone can grab them later." },
-    { title: "Izzy downloads them", body: "From the dashboard on her Windows laptop: open the request → Download → save all the parts (they stay numbered, in order)." },
-    { title: "Plug in the iPod", body: "It runs Rockbox now, so it shows up as a normal USB drive called IZZY (File Explorer on Windows, Finder sidebar on a Mac). Don't use iTunes, Finder sync or Apple Devices." },
-    { title: "Make a book folder", body: "Inside Audiobooks, create a folder named \"Author - Title\" and drag the parts in (numbered names keep chapters in order). Add the cover as cover.jpg." },
-    { title: "Eject, then unplug", body: "Right-click IZZY → Eject and wait for the \"safe to remove\" message. Rockbox remembers the listening position and updates its database on the next start-up." },
+  dap: [
+    { title: "Source the audiobook", body: "Buy from Audible / iTunes, grab free public-domain books on LibriVox, or rip a CD to MP3/M4A/M4B." },
+    { title: "Drop the files onto the request", body: "Drag all chapter files into the upload box on the request — JamJar keeps them in chapter order." },
+    { title: "Izzy grabs the ZIP", body: "From My requests on her Windows laptop: tap \"Download all (.zip)\". It already includes the Audiobooks/Title folder and cover.jpg!" },
+    { title: "Plug in Izzy's DAP", body: "It runs Rockbox, so it shows up as a normal USB drive in File Explorer. No iTunes or Apple Devices needed." },
+    { title: "Extract to the DAP", body: "Unzip and copy the Audiobooks folder straight onto the DAP drive — chapters stay in order and cover.jpg shows in PictureFlow." },
+    { title: "Eject, then unplug", body: "Right-click the drive → Eject and wait for the \"safe to remove\" message. Rockbox remembers the listening position automatically." },
   ],
 };
 
@@ -29,13 +30,14 @@ export default function AudiobookUploadGuide({ open, onClose, request, onMarkUpl
     );
   }
   const steps = STEPS[request.profile] || STEPS.yoto;
+  const meta = getProfileMeta(request.profile);
 
   return (
     <Drawer
       open={open}
       onClose={onClose}
       title="How to upload this audiobook"
-      description={`${request.profile === "yoto" ? "📻 Yoto" : "🎧 iPod"} · ${request.title}`}
+      description={`${meta.emoji} ${meta.label} · ${request.title}`}
       width="md"
       footer={
         <div className="flex items-center justify-between gap-2">
@@ -80,16 +82,28 @@ export default function AudiobookUploadGuide({ open, onClose, request, onMarkUpl
         ))}
       </ol>
 
-      {request.profile === "yoto" && (
-        <a
-          href="https://my.yotoplay.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 mt-4 text-sm text-[var(--brand)] hover:underline"
-        >
-          Open Yoto Studio <ExternalLink className="w-3.5 h-3.5" />
-        </a>
-      )}
+      <div className="flex flex-wrap items-center gap-4 mt-4">
+        {request.url?.includes("librivox.org") && (
+          <a
+            href={request.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--success)] hover:underline"
+          >
+            Download free MP3s from LibriVox <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        )}
+        {request.profile === "yoto" && (
+          <a
+            href="https://my.yotoplay.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-sm text-[var(--brand)] hover:underline"
+          >
+            Open Yoto Studio <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        )}
+      </div>
 
       <div className="mt-5 pt-4 border-t border-[var(--border-subtle)]">
         <div className="flex items-center gap-2 mb-2">
@@ -99,8 +113,8 @@ export default function AudiobookUploadGuide({ open, onClose, request, onMarkUpl
           </p>
         </div>
         <div className="flex items-center flex-wrap gap-2">
-          <Badge tone={request.profile === "yoto" ? "yoto" : "ipod"} size="xs">
-            {request.profile === "yoto" ? "📻 Yoto" : "🎧 iPod"}
+          <Badge tone={meta.tone} size="xs">
+            {meta.emoji} {meta.label}
           </Badge>
           <Badge tone="info" size="xs">
             Audiobook

@@ -3,7 +3,6 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { updateRequestStatus, findCompletedTrackFile } from "./database.js";
 import { createYtDlp, baseArgs, YTDLP_BIN } from "./ytdlp.js";
-import { convertForIpod } from "./ffmpeg.js";
 import {
   reportProgress,
   clearProgress,
@@ -23,10 +22,10 @@ const DOWNLOAD_DIR =
   process.env.DOWNLOAD_DIR || path.join(__dirname, "../downloads");
 
 const yotoDir = path.join(DOWNLOAD_DIR, "yoto");
-const ipodDir = path.join(DOWNLOAD_DIR, "ipod");
+const dapDir = path.join(DOWNLOAD_DIR, "dap");
 
 if (!fs.existsSync(yotoDir)) fs.mkdirSync(yotoDir, { recursive: true });
-if (!fs.existsSync(ipodDir)) fs.mkdirSync(ipodDir, { recursive: true });
+if (!fs.existsSync(dapDir)) fs.mkdirSync(dapDir, { recursive: true });
 
 // ID3 tag values are cosmetic — strip quotes/backslashes so they survive
 // yt-dlp's shlex parsing of postprocessor-args, then quote for safety.
@@ -39,15 +38,6 @@ function metadataArgs(request) {
   const args = [`-metadata "title=${tagSafe(trackTitle || cleaned)}"`];
   if (artistTag) args.push(`-metadata "artist=${artistTag}"`);
   return args.join(" ");
-}
-
-function requestTags(request) {
-  const cleaned = normalizeTitle(request.title, request.title || "");
-  const { artist, trackTitle } = splitArtistTitle(cleaned);
-  return {
-    title: tagSafe(trackTitle || cleaned),
-    artist: tagSafe(request.artist || artist),
-  };
 }
 
 // yt-dlp "ETA 12:34" strings → seconds, so the UI can format one shape.
@@ -112,77 +102,49 @@ async function downloadAudio(request, outputDir, fileName, isYoto) {
   );
 }
 
-// Video requests land on the iPod as MPEG-2 .mpg — the only thing Rockbox's
-// mpegplayer reads. yt-dlp grabs a source file (prefer ≤720p/≤30fps — plenty
-// for a 320×240 screen and keeps the transcode quick), then ffmpeg converts it.
-async function downloadVideo(request, outputDir, fileName) {
-  const srcBase = fileName.replace(/\.mpg$/, "");
-  const srcPattern = path.join(outputDir, `${srcBase}.src.%(ext)s`);
-
-  // Clear any source leftover from a crashed earlier attempt so the lookup
-  // below can't pick a stale container over the fresh download.
-  for (const f of fs.readdirSync(outputDir)) {
-    if (f.startsWith(`${srcBase}.src.`)) {
-      try {
-        fs.unlinkSync(path.join(outputDir, f));
-      } catch {}
-    }
-  }
+// Videos are for the computer, not either player — neither can play them —
+// so the file ships in whatever container yt-dlp fetches (mp4 preferred, up
+// to 720p to keep files reasonable). Returns the final filename, since the
+// extension isn't known until the download lands.
+async function downloadVideo(request, outputDir) {
+  const srcBase = cleanBaseName(request.title);
+  const srcPattern = path.join(outputDir, `${srcBase}.%(ext)s`);
 
   const args = [
     request.url,
-    "-f", "bv*[height<=720][fps<=30]+ba/b[height<=720][fps<=30]/bv*[height<=720]+ba/b[height<=720]/b",
+    "-f", "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
+    "-S", "ext:mp4:mp4v>h264:vp9",
     "-o", srcPattern,
     "--no-playlist",
     "--newline",
     ...baseArgs(),
   ];
 
-  // Download fills the first half of the bar; the transcode is the second.
   logger.info("yt-dlp invoked (video)", { bin: YTDLP_BIN, url: request.url });
   await runYtDlp(args, (p) =>
     reportProgress(
       request.id,
       request.profile,
       "downloading",
-      p.percent * 0.5,
+      p.percent,
       etaSeconds(p.eta),
     ),
   );
 
   // yt-dlp resolves %(ext)s itself — find whatever container it landed in
-  const srcName = fs
+  const downloaded = fs
     .readdirSync(outputDir)
-    .find((f) => f.startsWith(`${srcBase}.src.`));
-  if (!srcName) {
-    throw new Error("Downloaded video source not found after yt-dlp completed");
+    .find((f) => f.startsWith(`${srcBase}.`));
+  if (!downloaded) {
+    throw new Error("Downloaded video not found after yt-dlp completed");
   }
-  const srcPath = path.join(outputDir, srcName);
-
-  try {
-    logger.info("converting video for iPod", { requestId: request.id });
-    const startedAt = Date.now();
-    await convertForIpod(
-      srcPath,
-      path.join(outputDir, fileName),
-      requestTags(request),
-      (pct) =>
-        reportProgress(
-          request.id,
-          request.profile,
-          "converting",
-          50 + pct * 0.5,
-          // Rough remaining-time guess from elapsed vs percent done.
-          pct >= 5
-            ? Math.round(((Date.now() - startedAt) / 1000) * (100 - pct) / pct)
-            : null,
-        ),
-    );
-  } finally {
-    try {
-      fs.unlinkSync(srcPath);
-    } catch {}
-  }
+  const ext = path.extname(downloaded).slice(1);
+  const fileName = uniqueFileName(outputDir, srcBase, ext);
+  fs.renameSync(
+    path.join(outputDir, downloaded),
+    path.join(outputDir, fileName),
+  );
+  return fileName;
 }
 
 export async function downloadAndUpload(request) {
@@ -195,7 +157,7 @@ export async function downloadAndUpload(request) {
 
     // Same track already in this device's library → point at the existing file
     // instead of downloading a second copy. Cross-device dupes still download —
-    // yoto (128k CBR) and ipod (best quality) are different encodings, and a
+    // yoto (128k CBR) and dap (best quality) are different encodings, and a
     // music MP3 can't stand in for a video request (type is part of the match).
     const sibling = findCompletedTrackFile(
       request.track_key,
@@ -219,17 +181,16 @@ export async function downloadAndUpload(request) {
       }
     }
 
-    const outputDir = isYoto ? yotoDir : ipodDir;
-    // Library naming: "Artist - Title.<ext>", numbered on collision.
-    const fileName = uniqueFileName(
-      outputDir,
-      cleanBaseName(request.title),
-      isVideo ? "mpg" : "mp3",
-    );
+    const outputDir = isYoto ? yotoDir : dapDir;
 
+    // Library naming: "Artist - Title.<ext>", numbered on collision. For
+    // video the container isn't known until yt-dlp lands, so the download
+    // function names the final file itself.
+    let fileName;
     if (isVideo) {
-      await downloadVideo(request, outputDir, fileName);
+      fileName = await downloadVideo(request, outputDir);
     } else {
+      fileName = uniqueFileName(outputDir, cleanBaseName(request.title), "mp3");
       await downloadAudio(request, outputDir, fileName, isYoto);
     }
 

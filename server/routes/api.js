@@ -12,9 +12,13 @@ import {
   createRequest,
   getAllRequests,
   getPendingRequests,
+  getPendingCount,
   getRequestsByProfile,
+  getFamilyLibrary,
   approveRequest,
   rejectRequest,
+  renameRequest,
+  setRequestSynced,
   updateRequestStatus,
   deleteRequest,
   getAnalytics,
@@ -38,16 +42,24 @@ import {
   getSession,
   deleteSession,
   purgeExpiredSessions,
+  getSetting,
+  setSetting,
 } from "../database.js";
-import { searchYouTube } from "../youtube.js";
-import { isCleanTitle, isExplicitTitle } from "../cleanFilter.js";
+import { searchYouTube, isPlaylistUrl, getPlaylistTracks } from "../youtube.js";
+import { applyCleanFilter, isCleanTitle, isExplicitTitle } from "../cleanFilter.js";
 import { judgeTitleClean, typesafeEnabled, cleanThreshold } from "../typesafe.js";
-import { normalizeTitle, trackKey } from "../trackIdentity.js";
+import { normalizeTitle, trackKey, splitArtistTitle } from "../trackIdentity.js";
 import { enqueueDownload, queueStatus } from "../downloadQueue.js";
 import { healthDetails } from "./health.js";
 import logger from "../logger.js";
 import { signAccessToken, verifyAccessToken, accessTokenTtl } from "../accessToken.js";
 import { requestEvents } from "../requestEvents.js";
+import { streamZip } from "../zip.js";
+import {
+  sendWebhookNotification,
+  isValidWebhookUrl,
+  getWebhookUrl,
+} from "../notifications.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -309,6 +321,65 @@ router.get("/search/books", authenticateSession, async (req, res) => {
   }
 });
 
+// Free public-domain audiobooks via LibriVox
+router.get("/search/librivox", authenticateSession, async (req, res) => {
+  try {
+    const { q } = req.query;
+    if (!q || q.length < 2) return res.json([]);
+
+    const response = await axios.get("https://librivox.org/api/feed/audiobooks/", {
+      params: { title: `^${q}`, format: "json", limit: 8 },
+      timeout: 7000,
+    });
+
+    const raw = response.data?.books;
+    const list = Array.isArray(raw) ? raw : [];
+    const books = list.map((b) => {
+      const authorObj = Array.isArray(b.authors) ? b.authors[0] : null;
+      const author = authorObj
+        ? [authorObj.first_name, authorObj.last_name].filter(Boolean).join(" ").trim()
+        : "Public Domain";
+      return {
+        id: `lv-${b.id}`,
+        title: b.title || "Untitled",
+        author: author || "Public Domain",
+        year: null,
+        duration: b.totaltime || "",
+        thumbnail: null,
+        url: b.url_librivox || b.url_zip_file || "",
+        zipUrl: b.url_zip_file || null,
+        source: "librivox",
+      };
+    });
+
+    res.json(books);
+  } catch {
+    // LibriVox returns 404 when no titles match — treat as empty list
+    res.json([]);
+  }
+});
+
+// YouTube playlist tracks — fetches metadata without downloading
+router.get("/playlist-info", authenticateSession, async (req, res) => {
+  try {
+    const { url } = req.query;
+    if (!url || !validateVideoUrl(url) || !isPlaylistUrl(url)) {
+      return res.status(400).json({ error: "Valid YouTube playlist URL required" });
+    }
+    const allowExplicit =
+      req.user.role === "parent" && req.query.allowExplicit === "true";
+    const tracks = await getPlaylistTracks(url);
+    const filtered = applyCleanFilter(tracks, { allowExplicit });
+    res.json({
+      title: tracks[0]?.playlistTitle || "YouTube Playlist",
+      totalCount: tracks.length,
+      tracks: filtered,
+    });
+  } catch {
+    res.status(500).json({ error: "Could not load playlist" });
+  }
+});
+
 // YouTube video info via oEmbed
 router.get("/video-info", authenticateSession, async (req, res) => {
   try {
@@ -368,15 +439,11 @@ router.post("/requests", authenticateSession, async (req, res) => {
       return res.status(400).json({ error: "Invalid type" });
     }
 
-    // Videos only make sense for the iPod — the Yoto has no screen — and can't
-    // be sourced by hand like an audiobook, so a YouTube link is mandatory.
-    if (type === "video") {
-      if (profile !== "ipod") {
-        return res.status(400).json({ error: "Videos can only go to the iPod" });
-      }
-      if (!url) {
-        return res.status(400).json({ error: "Video requests need a YouTube link" });
-      }
+    // Videos aren't device-bound — neither player can play them — they just
+    // download to the computer. They can't be sourced by hand like an
+    // audiobook, so a YouTube link is mandatory.
+    if (type === "video" && !url) {
+      return res.status(400).json({ error: "Video requests need a YouTube link" });
     }
 
     const cleanedTitle = cleanTitle(title);
@@ -448,9 +515,18 @@ router.post("/requests", authenticateSession, async (req, res) => {
       if (type !== "audiobook") {
         enqueueDownload(request);
       }
+    } else if (req.user.role === "child") {
+      const who = req.user.display_name || req.user.username;
+      const deviceLabel = profile === "yoto" ? "Yoto" : "DAP";
+      sendWebhookNotification({
+        event: "request.created",
+        title: `New JamJar request from ${who}`,
+        message: `${who} asked for "${cleanedTitle}" (${type}) on ${deviceLabel}.`,
+        data: { requestId: request.id, profile, type, title: cleanedTitle, user: who },
+      }).catch(() => {});
     }
 
-    // Surface duplicate context so the UI can say "already on iPod" even though
+    // Surface duplicate context so the UI can say "already on the DAP" even though
     // the request was accepted. The request itself is excluded — it's the one
     // being reported on, not a duplicate.
     res.json({
@@ -494,6 +570,65 @@ router.get(
       res.json(getPendingRequests());
     } catch {
       res.status(500).json({ error: "Failed to fetch pending requests" });
+    }
+  },
+);
+
+router.get(
+  "/requests/pending-count",
+  authenticateSession,
+  requireParent,
+  (req, res) => {
+    try {
+      res.json({ count: getPendingCount() });
+    } catch {
+      res.status(500).json({ error: "Failed to fetch pending count" });
+    }
+  },
+);
+
+// Rename a request (parent only) — keeps artist + canonical track_key in sync
+router.patch(
+  "/requests/:id",
+  authenticateSession,
+  requireParent,
+  (req, res) => {
+    try {
+      const existing = getRequestById(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Not found" });
+      const rawTitle = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+      if (!rawTitle || rawTitle.length > 200) {
+        return res.status(400).json({ error: "Title must be 1–200 characters" });
+      }
+      const cleaned = cleanTitle(rawTitle) || rawTitle;
+      const { artist } = splitArtistTitle(cleaned);
+      const updated = renameRequest(req.params.id, cleaned, artist);
+      res.json(updated);
+    } catch {
+      res.status(500).json({ error: "Failed to rename request" });
+    }
+  },
+);
+
+// Mark a completed track as synced (copied onto the kid's device) or un-synced
+router.post(
+  "/requests/:id/synced",
+  authenticateSession,
+  (req, res) => {
+    try {
+      const existing = getRequestById(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Not found" });
+      if (req.user.role !== "parent" && existing.profile !== req.user.profile) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      if (existing.status !== "completed") {
+        return res.status(400).json({ error: "Only completed items can be marked synced" });
+      }
+      const synced = req.body?.synced !== false;
+      const updated = setRequestSynced(req.params.id, synced);
+      res.json(updated);
+    } catch {
+      res.status(500).json({ error: "Failed to update sync status" });
     }
   },
 );
@@ -746,7 +881,7 @@ router.post(
   },
 );
 
-// Bulk retry all dummy/failed tracks (parent only)
+// Bulk retry all failed and dummy/missing completed tracks (parent only)
 router.post(
   "/requests/retry-all-dummy",
   authenticateSession,
@@ -755,7 +890,9 @@ router.post(
     try {
       const all = getAllRequests();
       const toRetry = all.filter((r) => {
-        if (r.type === "audiobook" || r.status !== "completed") return false;
+        if (r.type === "audiobook") return false;
+        if (r.status === "failed") return true;
+        if (r.status !== "completed") return false;
         if (!r.file_path) return false;
         const filePath = path.join(DOWNLOAD_DIR, r.file_path.replace("/api/downloads/", ""));
         if (!fs.existsSync(filePath)) return true;
@@ -764,10 +901,12 @@ router.post(
       });
 
       toRetry.forEach((r) => {
-        // Remove dummy file
+        // Remove dummy file if present
         if (r.file_path) {
           const filePath = path.join(DOWNLOAD_DIR, r.file_path.replace("/api/downloads/", ""));
-          if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+          if (fs.existsSync(filePath)) {
+            try { fs.unlinkSync(filePath); } catch {}
+          }
         }
         const updated = resetRequestForRetry(r.id);
         enqueueDownload(updated);
@@ -778,7 +917,7 @@ router.post(
         titles: toRetry.map((r) => r.title),
         queue: queueStatus(),
       });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: "Failed to retry downloads" });
     }
   },
@@ -789,7 +928,7 @@ router.post(
 router.get("/requests/check-duplicate", authenticateSession, (req, res) => {
   try {
     const { title } = req.query;
-    const profile = ["yoto", "ipod"].includes(req.query.profile)
+    const profile = ["yoto", "dap"].includes(req.query.profile)
       ? req.query.profile
       : req.user.profile;
     const type = ["music", "audiobook", "video"].includes(req.query.type)
@@ -811,6 +950,74 @@ router.get("/library/artists", authenticateSession, (req, res) => {
     res.json(getArtists(profile || null));
   } catch {
     res.status(500).json({ error: "Failed to fetch artists" });
+  }
+});
+
+// "Sister's picks" — completed tracks on the other device that aren't yet on
+// the target profile, so kids can browse and request them in one tap.
+router.get("/library/family", authenticateSession, (req, res) => {
+  try {
+    const targetProfile =
+      req.user.role === "parent" && ["yoto", "dap"].includes(req.query.profile)
+        ? req.query.profile
+        : req.user.profile;
+    if (!targetProfile) return res.json([]);
+    res.json(getFamilyLibrary(targetProfile));
+  } catch {
+    res.status(500).json({ error: "Failed to fetch family library" });
+  }
+});
+
+// Family settings (parent only) — notification webhook URL
+router.get("/settings", authenticateSession, requireParent, (req, res) => {
+  try {
+    res.json({
+      webhookUrl: getSetting("webhook_url") || "",
+      envWebhookConfigured: Boolean(process.env.WEBHOOK_URL),
+    });
+  } catch {
+    res.status(500).json({ error: "Failed to load settings" });
+  }
+});
+
+router.patch("/settings", authenticateSession, requireParent, (req, res) => {
+  try {
+    const raw = typeof req.body?.webhookUrl === "string" ? req.body.webhookUrl.trim() : "";
+    if (raw && !isValidWebhookUrl(raw)) {
+      return res.status(400).json({ error: "Webhook URL must start with http:// or https://" });
+    }
+    setSetting("webhook_url", raw);
+    res.json({
+      webhookUrl: raw,
+      envWebhookConfigured: Boolean(process.env.WEBHOOK_URL),
+    });
+  } catch {
+    res.status(500).json({ error: "Failed to save settings" });
+  }
+});
+
+router.post("/settings/webhook/test", authenticateSession, requireParent, async (req, res) => {
+  try {
+    const url = typeof req.body?.webhookUrl === "string" && req.body.webhookUrl.trim()
+      ? req.body.webhookUrl.trim()
+      : getWebhookUrl();
+    if (!isValidWebhookUrl(url)) {
+      return res.status(400).json({ error: "Enter a valid http:// or https:// webhook URL first" });
+    }
+    const result = await sendWebhookNotification(
+      {
+        event: "webhook.test",
+        title: "JamJar test notification",
+        message: "Notifications are connected — you'll get a ping when a kid asks for a song or book.",
+      },
+      url,
+    );
+    if (!result.sent) {
+      return res.status(502).json({ error: result.error || "Webhook did not respond" });
+    }
+    res.json({ success: true });
+  } catch {
+    res.status(500).json({ error: "Test failed" });
   }
 });
 
@@ -909,8 +1116,8 @@ router.post("/users", authenticateSession, requireParent, (req, res) => {
     if (!PIN_PATTERN.test(pin || "")) {
       return res.status(400).json({ error: "PIN must be 4–8 digits" });
     }
-    if (profile !== "yoto" && profile !== "ipod") {
-      return res.status(400).json({ error: "Profile must be yoto or ipod" });
+    if (profile !== "yoto" && profile !== "dap") {
+      return res.status(400).json({ error: "Profile must be yoto or dap" });
     }
     if (getUserByUsername(name)) {
       return res.status(409).json({ error: "That username is taken" });
@@ -1094,7 +1301,7 @@ router.get("/stream/:profile/:filename", (req, res) => {
   if (!session) return res.status(401).json({ error: "Not authenticated" });
 
   const { profile, filename } = req.params;
-  if (!["yoto", "ipod"].includes(profile)) {
+  if (!["yoto", "dap"].includes(profile)) {
     return res.status(400).json({ error: "Invalid profile" });
   }
 
@@ -1162,7 +1369,7 @@ router.get("/stream/:profile/:filename", (req, res) => {
 router.get("/downloads/:profile/:filename", authenticateSession, (req, res) => {
   try {
     const { profile, filename } = req.params;
-    if (!["yoto", "ipod"].includes(profile)) {
+    if (!["yoto", "dap"].includes(profile)) {
       return res.status(400).json({ error: "Invalid profile" });
     }
 
@@ -1189,6 +1396,170 @@ router.get("/downloads/:profile/:filename", authenticateSession, (req, res) => {
     res.download(filePath, safeName);
   } catch {
     res.status(500).json({ error: "Download failed" });
+  }
+});
+
+// Resolve real existing disk files belonging to a completed request
+function resolveRequestFiles(request) {
+  const refs = [];
+  if (Array.isArray(request.files) && request.files.length > 0) {
+    for (const f of request.files) {
+      if (f?.profile && f?.name) {
+        refs.push({ profile: f.profile, name: path.basename(f.name) });
+      }
+    }
+  } else if (request.file_path && request.file_path.startsWith("/api/downloads/")) {
+    const rel = request.file_path.replace("/api/downloads/", "");
+    const slash = rel.indexOf("/");
+    if (slash > 0) {
+      refs.push({
+        profile: rel.slice(0, slash),
+        name: path.basename(rel.slice(slash + 1)),
+      });
+    }
+  }
+  const resolved = [];
+  for (const r of refs) {
+    if (!["yoto", "dap"].includes(r.profile)) continue;
+    const allowed = path.resolve(path.join(DOWNLOAD_DIR, r.profile));
+    const full = path.resolve(path.join(allowed, r.name));
+    if (!full.startsWith(allowed + path.sep)) continue;
+    if (fs.existsSync(full)) {
+      resolved.push({ name: r.name, filePath: full });
+    }
+  }
+  return resolved;
+}
+
+// Read cached cover art (or fetch if allowlisted) for bundling cover.jpg into DAP zips
+async function getCoverBuffer(thumbnailUrl) {
+  if (!thumbnailUrl || typeof thumbnailUrl !== "string") return null;
+  try {
+    const parsed = new URL(thumbnailUrl);
+    if (parsed.protocol !== "https:" || !THUMB_HOSTS.has(parsed.hostname)) return null;
+    const key = createHash("sha256").update(thumbnailUrl).digest("hex").slice(0, 32);
+    if (fs.existsSync(THUMB_DIR)) {
+      const cached = fs.readdirSync(THUMB_DIR).find((f) => f.startsWith(`${key}.`));
+      if (cached) return fs.readFileSync(path.join(THUMB_DIR, cached));
+    }
+    const upstream = await axios.get(thumbnailUrl, {
+      responseType: "arraybuffer",
+      timeout: 4000,
+      maxContentLength: 2 * 1024 * 1024,
+    });
+    const type = (upstream.headers["content-type"] || "").split(";")[0].trim();
+    const ext = THUMB_TYPES[type];
+    if (!ext || !upstream.data?.length) return null;
+    fs.mkdirSync(THUMB_DIR, { recursive: true });
+    const buf = Buffer.from(upstream.data);
+    fs.writeFileSync(path.join(THUMB_DIR, key + ext), buf);
+    return buf;
+  } catch {
+    return null;
+  }
+}
+
+async function buildBundleEntries(requests) {
+  const entries = [];
+  const coverAddedDirs = new Set();
+
+  for (const r of requests) {
+    const files = resolveRequestFiles(r);
+    if (files.length === 0) continue;
+
+    const isDap = r.profile === "dap";
+    const safeTitle = safeFilePart(r.title) || "Track";
+    const safeArtist = safeFilePart(r.artist || splitArtistTitle(r.title).artist || "");
+
+    let folder = "";
+    if (isDap) {
+      if (r.type === "audiobook") {
+        folder = `Audiobooks/${safeTitle}`;
+      } else if (r.type === "video") {
+        folder = "Videos";
+      } else {
+        folder = safeArtist ? `Music/${safeArtist}` : "Music";
+      }
+    } else if (r.type === "audiobook" && files.length > 1) {
+      folder = safeTitle;
+    }
+
+    for (const f of files) {
+      entries.push({
+        name: folder ? `${folder}/${f.name}` : f.name,
+        filePath: f.filePath,
+      });
+    }
+
+    // Bundle cover.jpg into DAP folders (for Rockbox PictureFlow) & multi-part audiobooks
+    if (r.thumbnail && folder && !coverAddedDirs.has(folder.toLowerCase()) && r.type !== "video") {
+      const cover = await getCoverBuffer(r.thumbnail);
+      if (cover) {
+        entries.push({ name: `${folder}/cover.jpg`, buffer: cover });
+        coverAddedDirs.add(folder.toLowerCase());
+      }
+    }
+  }
+  return entries;
+}
+
+// Single-request ZIP bundle (ideal for multi-part audiobooks or DAP track + cover.jpg)
+router.get("/requests/:id/bundle", authenticateSession, async (req, res) => {
+  try {
+    const request = getRequestById(req.params.id);
+    if (!request) return res.status(404).json({ error: "Request not found" });
+    if (req.user.role !== "parent" && request.profile !== req.user.profile) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    if (request.status !== "completed") {
+      return res.status(400).json({ error: "Request is not ready yet" });
+    }
+
+    const entries = await buildBundleEntries([request]);
+    if (entries.length === 0) {
+      return res.status(404).json({ error: "No files found on server" });
+    }
+
+    const zipName = `${safeFilePart(request.title) || "jamjar-download"}.zip`;
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${zipName.replace(/"/g, "")}"`);
+    await streamZip(entries, res);
+  } catch (err) {
+    logger.error("bundle download failed", { error: err.message });
+    if (!res.headersSent) res.status(500).json({ error: "Bundle download failed" });
+  }
+});
+
+// Multi-request ZIP bundle — grab all selected or newly ready tracks in one click
+router.post("/downloads/bundle", authenticateSession, async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 100) : [];
+    if (ids.length === 0) {
+      return res.status(400).json({ error: "Select at least one track" });
+    }
+
+    const rows = ids
+      .map((id) => (typeof id === "string" ? getRequestById(id) : null))
+      .filter((r) => {
+        if (!r || r.status !== "completed") return false;
+        if (req.user.role !== "parent" && r.profile !== req.user.profile) return false;
+        return true;
+      });
+
+    const entries = await buildBundleEntries(rows);
+    if (entries.length === 0) {
+      return res.status(404).json({ error: "No downloadable files found" });
+    }
+
+    const label = req.user.profile === "dap" ? "jamjar-dap" : req.user.profile === "yoto" ? "jamjar-yoto" : "jamjar-bundle";
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const zipName = `${label}-${dateStamp}.zip`;
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${zipName}"`);
+    await streamZip(entries, res);
+  } catch (err) {
+    logger.error("batch bundle failed", { error: err.message });
+    if (!res.headersSent) res.status(500).json({ error: "Bundle download failed" });
   }
 });
 

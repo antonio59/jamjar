@@ -15,20 +15,35 @@ import {
   AlertTriangle,
   HelpCircle,
   XCircle,
+  Pencil,
+  ExternalLink,
+  Archive,
+  CheckCircle2,
+  Circle,
+  MessageSquare,
 } from "lucide-react";
 import useStore from "../../store/useStore";
 import { thumbUrl } from "../../api/client";
+import { getProfileMeta } from "../../config/profiles";
 import {
   Badge,
   StatusBadge,
   Button,
   ConfirmDialog,
   Input,
+  Select,
   cx,
 } from "../ui";
 
 const ACTIVE_STATUSES = new Set(["pending", "approved", "downloading"]);
-const TERMINAL_STATUSES = new Set(["completed", "rejected", "failed"]);
+
+const REJECTION_REASONS = [
+  { id: "age", label: "Not age-appropriate" },
+  { id: "duplicate", label: "Already have this" },
+  { id: "inappropriate", label: "Inappropriate content" },
+  { id: "quality", label: "Poor audio quality" },
+  { id: "other", label: "Other" },
+];
 
 const TYPE_META = {
   music: { label: "Music", tone: "neutral", icon: Music },
@@ -38,12 +53,6 @@ const TYPE_META = {
 
 function typeMeta(type) {
   return TYPE_META[type] ?? TYPE_META.music;
-}
-
-function profileMeta(profile) {
-  if (profile === "yoto") return { tone: "yoto", label: "Yoto", emoji: "📻" };
-  if (profile === "ipod") return { tone: "ipod", label: "iPod", emoji: "🎧" };
-  return { tone: "neutral", label: profile, emoji: "👤" };
 }
 
 function formatDate(d) {
@@ -80,19 +89,40 @@ export default function RequestRow({
   onApprove,
   onReject,
   onRetry,
+  onRename,
+  onToggleSynced,
   onMarkUploaded,
   onShowUploadGuide,
 }) {
-  const profile = profileMeta(request.profile);
+  const profile = getProfileMeta(request.profile);
   const typeInfo = typeMeta(request.type);
+  const isParent = userRole === "parent";
   const isDuplicate = downloadCount > 1 && request.status === "completed";
   const isGenericTitle = looksGeneric(request.title);
   const [busy, setBusy] = useState(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(request.title || "");
 
   const run = (key, fn) => async (...args) => {
     setBusy(key);
     try {
       await fn(...args);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSaveRename = async (e) => {
+    e.preventDefault();
+    const cleaned = draftTitle.trim();
+    if (!cleaned || cleaned === request.title) {
+      setEditingTitle(false);
+      return;
+    }
+    setBusy("rename");
+    try {
+      await onRename?.(request.id, cleaned);
+      setEditingTitle(false);
     } finally {
       setBusy(null);
     }
@@ -119,6 +149,7 @@ export default function RequestRow({
               type="checkbox"
               checked={selected}
               onChange={() => onToggleSelect?.(request.id)}
+              aria-label={`Select ${request.title}`}
               className="w-4 h-4 rounded border-[var(--border-default)] text-[var(--brand)] focus:ring-[var(--brand)]"
             />
           </label>
@@ -130,10 +161,10 @@ export default function RequestRow({
             <img
               src={thumbUrl(request.thumbnail)}
               alt=""
-              className="w-12 h-12 rounded-[var(--r-md)] object-cover bg-[var(--surface-2)]"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-[var(--r-md)] object-cover bg-[var(--surface-2)]"
             />
           ) : (
-            <div className="w-12 h-12 rounded-[var(--r-md)] bg-[var(--surface-2)] flex items-center justify-center text-[var(--text-muted)]">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-[var(--r-md)] bg-[var(--surface-2)] flex items-center justify-center text-[var(--text-muted)]">
               <typeInfo.icon className="w-5 h-5" />
             </div>
           )}
@@ -141,29 +172,86 @@ export default function RequestRow({
 
         {/* Main content */}
         <div className="flex-1 min-w-0">
-          {/* Title row */}
-          <h3 className="text-sm font-semibold text-[var(--text-primary)] leading-snug line-clamp-2 min-w-0">
-            {request.title || "Untitled"}
-            {isGenericTitle && userRole === "parent" && (
-              <span
-                className="ml-1.5 inline-flex items-center gap-0.5 text-[10px] font-normal text-[var(--warning)] align-middle"
-                title="Generic title — consider renaming for clearer library + analytics"
+          {/* Title row / inline rename for parents */}
+          {editingTitle ? (
+            <form onSubmit={handleSaveRename} className="flex items-center gap-1.5 flex-wrap">
+              <Input
+                size="sm"
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                autoFocus
+                aria-label="Edit title"
+                className="flex-1 min-w-[12rem]"
+              />
+              <Button type="submit" size="xs" variant="primary" loading={busy === "rename"}>
+                Save
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  setDraftTitle(request.title || "");
+                  setEditingTitle(false);
+                }}
               >
-                <AlertTriangle className="w-3 h-3" />
-                generic
-              </span>
-            )}
-          </h3>
+                Cancel
+              </Button>
+            </form>
+          ) : (
+            <div className="flex items-start gap-1.5">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)] leading-snug line-clamp-2 min-w-0 flex-1">
+                {request.title || "Untitled"}
+                {isGenericTitle && isParent && (
+                  <span
+                    className="ml-1.5 inline-flex items-center gap-0.5 text-[10px] font-normal text-[var(--warning)] align-middle"
+                    title="Generic title — click the pencil to rename"
+                  >
+                    <AlertTriangle className="w-3 h-3" />
+                    generic
+                  </span>
+                )}
+              </h3>
+              {isParent && onRename && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftTitle(request.title || "");
+                    setEditingTitle(true);
+                  }}
+                  aria-label={`Rename ${request.title}`}
+                  title="Rename"
+                  className={cx(
+                    "p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)] transition-opacity flex-shrink-0",
+                    isGenericTitle ? "opacity-100 text-[var(--warning)]" : "opacity-60 group-hover:opacity-100",
+                  )}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Meta row — compact badges */}
           <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
             <StatusBadge status={request.status} />
+            {request.status === "completed" && request.synced_at && (
+              <Badge tone="success" size="xs" icon={<CheckCircle2 className="w-3 h-3" />}>
+                On {profile.shortLabel}
+              </Badge>
+            )}
             <Badge tone={profile.tone} size="xs">
               <span aria-hidden>{profile.emoji}</span> {profile.label}
             </Badge>
             <Badge tone={typeInfo.tone} size="xs">
               {typeInfo.label}
             </Badge>
+            {isParent && request.requester_name && (
+              <span className="text-[11px] text-[var(--text-muted)]">
+                by {request.requester_avatar ? `${request.requester_avatar} ` : ""}
+                {request.requester_name}
+              </span>
+            )}
             {Array.isArray(request.files) && request.files.length > 1 && (
               <Badge tone="neutral" size="xs">
                 {request.files.length} parts
@@ -179,6 +267,17 @@ export default function RequestRow({
             )}
           </div>
 
+          {/* Rejection reason — shown clearly so kids know why it wasn't approved */}
+          {request.status === "rejected" && request.rejected_reason && (
+            <p className="inline-flex items-start gap-1.5 text-xs text-[var(--text-secondary)] bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-[var(--r-md)] px-2.5 py-1.5 mt-2">
+              <MessageSquare className="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0 mt-0.5" />
+              <span>
+                <span className="font-medium text-[var(--text-primary)]">Note:</span>{" "}
+                {request.rejected_reason}
+              </span>
+            </p>
+          )}
+
           {/* Error message */}
           {request.status === "failed" && request.error_message && (
             <p className="text-xs text-[var(--danger)] mt-2 line-clamp-2">
@@ -191,7 +290,7 @@ export default function RequestRow({
             <DownloadProgress progress={request.downloadProgress} />
           )}
 
-          {/* Audio preview — only when ready and has playable URL */}
+          {/* Audio/video preview — only when ready and has playable URL */}
           {request.status === "completed" && request.file_path && (
             <MiniPlayer request={request} className="mt-3" />
           )}
@@ -204,6 +303,7 @@ export default function RequestRow({
             onApprove={run("approve", onApprove)}
             onReject={run("reject", onReject)}
             onRetry={run("retry", onRetry)}
+            onToggleSynced={onToggleSynced ? run("sync", onToggleSynced) : null}
             onMarkUploaded={run("uploaded", onMarkUploaded)}
             onDelete={onDelete}
             onShowUploadGuide={onShowUploadGuide}
@@ -214,14 +314,7 @@ export default function RequestRow({
   );
 }
 
-/* ─── Row Actions — strict grouping ──────────────────────────────────────────
-   Four lanes, visually separated, never mixed:
-   1. Decisions  (approve / reject)        — primary intent
-   2. Library    (preview / download)      — non-destructive use
-   3. Recovery   (retry / mark uploaded)   — fix-it actions
-   4. Lifecycle  (cancel / delete)         — destructive, always rightmost
-   The lifecycle lane is gated by ownership: parents can always act, children
-   only on requests they originated.                                            */
+/* ─── Row Actions — strict grouping ────────────────────────────────────────── */
 function RowActions({
   request,
   userRole,
@@ -229,6 +322,7 @@ function RowActions({
   onApprove,
   onReject,
   onRetry,
+  onToggleSynced,
   onMarkUploaded,
   onDelete,
   onShowUploadGuide,
@@ -236,12 +330,13 @@ function RowActions({
   const currentUserId = useStore((s) => s.user?.id);
   const isParent = userRole === "parent";
   const ownsRequest = isParent || request.user_id === currentUserId;
+  const profile = getProfileMeta(request.profile);
   const lanes = [];
 
-  // Decisions — pending only
+  // Decisions — pending only (with reject reason picker + external preview link)
   if (isParent && request.status === "pending") {
     lanes.push(
-      <div key="decisions" className="flex items-center gap-2">
+      <div key="decisions" className="flex items-center gap-2 flex-wrap">
         <Button
           size="sm"
           variant="success"
@@ -251,24 +346,51 @@ function RowActions({
         >
           Approve
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
+        <RejectAction
           loading={busy === "reject"}
-          onClick={() => onReject(request.id, "Not appropriate")}
-          iconLeft={<X className="w-4 h-4" />}
-        >
-          Reject
-        </Button>
+          onReject={(reason) => onReject(request.id, reason)}
+        />
+        {request.url && (
+          <a
+            href={request.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--brand)] px-2 py-1"
+          >
+            Check source <ExternalLink className="w-3 h-3" />
+          </a>
+        )}
       </div>,
     );
   }
 
-  // Library — download is primary on ready music; re-download is recovery
+  // Library — one-tap download, optional rename / ZIP bundle, and "On my device" sync toggle
   if (request.status === "completed" && request.file_path) {
     lanes.push(
-      <div key="library" className="flex items-center gap-2">
+      <div key="library" className="flex items-center gap-2 flex-wrap">
         <DownloadAction request={request} />
+        {onToggleSynced && request.type !== "video" && (
+          <Button
+            size="sm"
+            variant={request.synced_at ? "subtle" : "secondary"}
+            loading={busy === "sync"}
+            onClick={() => onToggleSynced(request.id, !request.synced_at)}
+            iconLeft={
+              request.synced_at ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" />
+              ) : (
+                <Circle className="w-3.5 h-3.5" />
+              )
+            }
+            title={
+              request.synced_at
+                ? `Marked as on ${profile.definiteLabel} — tap to undo`
+                : `Mark once copied onto ${profile.definiteLabel}`
+            }
+          >
+            {request.synced_at ? `On ${profile.shortLabel}` : `Mark on ${profile.shortLabel}`}
+          </Button>
+        )}
         {isParent && request.type !== "audiobook" && (
           <Button
             size="sm"
@@ -286,9 +408,7 @@ function RowActions({
     );
   }
 
-  // Audiobook upload — approved audiobooks wait for a parent to attach the
-  // actual audio files (or mark done without files if sideloaded by hand).
-  // Completed uploads show the same lane so a wrong file can be swapped out.
+  // Audiobook upload — drag-and-drop or click to attach files
   if (
     isParent &&
     request.type === "audiobook" &&
@@ -304,7 +424,7 @@ function RowActions({
     );
   }
 
-  // Recovery — retry failed downloads (music and video both come from yt-dlp)
+  // Recovery — retry failed downloads
   if (isParent && request.status === "failed" && request.type !== "audiobook") {
     lanes.push(
       <Button
@@ -332,25 +452,103 @@ function RowActions({
   }
 
   if (lanes.length === 0) return null;
-  return <div className="flex flex-wrap items-center gap-3 mt-3">{lanes}</div>;
+  return <div className="flex flex-wrap items-center gap-2.5 mt-3">{lanes}</div>;
 }
 
-/* ─── Audiobook upload — parent attaches the ripped files; the request then
-     completes with real paths so anyone on the profile can download them. ─── */
+/* ─── Reject button with reason dialog ──────────────────────────────────── */
+function RejectAction({ loading, onReject }) {
+  const [open, setOpen] = useState(false);
+  const [reasonId, setReasonId] = useState("age");
+  const [custom, setCustom] = useState("");
+
+  const handleConfirm = async () => {
+    const label =
+      reasonId === "other"
+        ? custom.trim() || "Not this time"
+        : REJECTION_REASONS.find((r) => r.id === reasonId)?.label || "Not appropriate";
+    setOpen(false);
+    setCustom("");
+    await onReject(label);
+  };
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        loading={loading}
+        onClick={() => setOpen(true)}
+        iconLeft={<X className="w-4 h-4" />}
+      >
+        Reject
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        onConfirm={handleConfirm}
+        title="Why reject this request?"
+        description="Your niece will see this note so she knows why it wasn't added."
+        confirmLabel="Reject request"
+        variant="danger"
+      >
+        <div className="space-y-1.5">
+          {REJECTION_REASONS.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => setReasonId(r.id)}
+              className={cx(
+                "w-full text-left px-3 py-2 rounded-[var(--r-md)] border text-sm transition-colors",
+                reasonId === r.id
+                  ? "border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)] font-medium"
+                  : "border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--surface-2)]",
+              )}
+            >
+              {r.label}
+            </button>
+          ))}
+          {reasonId === "other" && (
+            <Input
+              autoFocus
+              value={custom}
+              onChange={(e) => setCustom(e.target.value)}
+              placeholder="Write a kind note…"
+              className="mt-2"
+            />
+          )}
+        </div>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/* ─── Audiobook upload — supports drag-and-drop + chapter order preview ─── */
 function AudiobookUploadLane({ request, onMarkUploaded, onShowUploadGuide }) {
   const uploadAudiobook = useStore((s) => s.uploadAudiobook);
+  const showToast = useStore((s) => s.showToast);
   const fileInputRef = useRef(null);
+  const [staged, setStaged] = useState([]);
+  const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState(null);
 
-  const handleFiles = async (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = ""; // allow picking the same files again after a failure
-    if (files.length === 0) return;
+  const stageFiles = (fileList) => {
+    const arr = Array.from(fileList || []).sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
+    );
+    if (arr.length === 0) return;
+    setError(null);
+    setStaged(arr);
+  };
+
+  const handleUpload = async () => {
+    if (staged.length === 0) return;
     setError(null);
     setProgress(0);
     try {
-      await uploadAudiobook(request.id, files, setProgress);
+      await uploadAudiobook(request.id, staged, setProgress);
+      setStaged([]);
+      showToast(`Uploaded ${staged.length} audiobook file${staged.length === 1 ? "" : "s"}!`, "success");
     } catch (err) {
       setError(err.response?.data?.error || "Upload failed — try again");
     } finally {
@@ -358,60 +556,147 @@ function AudiobookUploadLane({ request, onMarkUploaded, onShowUploadGuide }) {
     }
   };
 
+  const isLibriVox = request.url?.includes("librivox.org");
+
   return (
-    <div className="flex items-center gap-2 flex-wrap">
+    <div className="w-full space-y-2">
       <input
         ref={fileInputRef}
         type="file"
         multiple
         accept="audio/*,.mp3,.m4a,.m4b,.aac,.ogg,.oga,.opus,.flac,.wav,.aax,.mp4"
         className="hidden"
-        onChange={handleFiles}
+        onChange={(e) => {
+          stageFiles(e.target.files);
+          e.target.value = "";
+        }}
       />
-      <Button
-        size="sm"
-        variant="primary"
-        loading={progress !== null}
-        onClick={() => fileInputRef.current?.click()}
-        iconLeft={<UploadCloud className="w-4 h-4" />}
-      >
-        {progress !== null
-          ? `Uploading ${progress}%`
-          : request.status === "completed"
-            ? "Replace files"
-            : "Upload files"}
-      </Button>
+
+      {/* Drag-and-drop zone for pending audiobook uploads */}
       {request.status !== "completed" && (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => onMarkUploaded(request.id)}
-          title="Mark done without attaching files (copied to the device by hand)"
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            stageFiles(e.dataTransfer.files);
+          }}
+          onClick={() => fileInputRef.current?.click()}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
+          className={cx(
+            "flex items-center justify-center gap-2 px-3 py-3 rounded-[var(--r-md)] border-2 border-dashed text-xs cursor-pointer transition-colors",
+            dragging
+              ? "border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]"
+              : "border-[var(--border-default)] bg-[var(--surface-2)] text-[var(--text-secondary)] hover:border-[var(--brand)]",
+          )}
         >
-          Mark uploaded
-        </Button>
+          <UploadCloud className="w-4 h-4 flex-shrink-0" />
+          <span>
+            Drop MP3 / M4B chapters here, or <strong className="text-[var(--brand)]">browse files</strong>
+          </span>
+        </div>
       )}
-      {onShowUploadGuide && (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => onShowUploadGuide(request)}
-          iconLeft={<HelpCircle className="w-4 h-4" />}
-        >
-          How to upload
-        </Button>
+
+      {/* Staged files preview (sorted naturally so chapter order is clear) */}
+      {staged.length > 0 && (
+        <div className="p-2.5 rounded-[var(--r-md)] bg-[var(--surface-2)] border border-[var(--border-subtle)] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--text-primary)]">
+              Ready to upload ({staged.length} {staged.length === 1 ? "file" : "files"} in order)
+            </span>
+            <button
+              type="button"
+              onClick={() => setStaged([])}
+              className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)]"
+            >
+              Clear
+            </button>
+          </div>
+          <ol className="text-xs text-[var(--text-secondary)] space-y-0.5 max-h-28 overflow-y-auto">
+            {staged.map((f, i) => (
+              <li key={`${f.name}-${i}`} className="truncate">
+                {String(i + 1).padStart(2, "0")}. {f.name}{" "}
+                <span className="text-[var(--text-muted)]">({formatBytes(f.size)})</span>
+              </li>
+            ))}
+          </ol>
+          <Button
+            size="sm"
+            variant="primary"
+            loading={progress !== null}
+            onClick={handleUpload}
+            iconLeft={<UploadCloud className="w-4 h-4" />}
+          >
+            {progress !== null ? `Uploading ${progress}%` : `Upload ${staged.length} file${staged.length === 1 ? "" : "s"}`}
+          </Button>
+        </div>
       )}
-      {error && <span className="text-xs text-[var(--danger)]">{error}</span>}
+
+      <div className="flex items-center gap-2 flex-wrap">
+        {request.status === "completed" && (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={progress !== null}
+            onClick={() => fileInputRef.current?.click()}
+            iconLeft={<UploadCloud className="w-4 h-4" />}
+          >
+            {progress !== null ? `Uploading ${progress}%` : "Replace files"}
+          </Button>
+        )}
+        {request.status !== "completed" && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => onMarkUploaded(request.id)}
+            title="Mark done without attaching files (copied to the device by hand)"
+          >
+            Mark uploaded
+          </Button>
+        )}
+        {isLibriVox && (
+          <a
+            href={request.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--success)] hover:underline px-2 py-1"
+          >
+            Free on LibriVox <ExternalLink className="w-3 h-3" />
+          </a>
+        )}
+        {onShowUploadGuide && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => onShowUploadGuide(request)}
+            iconLeft={<HelpCircle className="w-4 h-4" />}
+          >
+            How to upload
+          </Button>
+        )}
+        {error && <span className="text-xs text-[var(--danger)]">{error}</span>}
+      </div>
     </div>
   );
 }
 
-/* ─── Download progress bar — live % from SSE, indeterminate when unknown ── */
+/* ─── Download progress bar — live % from SSE ────────────────────────────── */
 function DownloadProgress({ progress }) {
   const pct = progress?.percent;
   const stage = progress?.stage;
   const eta = progress?.eta;
-  const label = stage === "converting" ? "Converting for iPod" : "Downloading";
+  const label = stage === "converting" ? "Converting audio" : "Downloading";
   const etaText =
     eta == null
       ? ""
@@ -449,10 +734,9 @@ function LifecycleAction({ request, onDelete }) {
   const [busy, setBusy] = useState(false);
   const isActive = ACTIVE_STATUSES.has(request.status);
   const hasFile = request.status === "completed" && !!request.file_path;
-  const needsConfirm = hasFile; // only confirm when we'd lose a real file
+  const needsConfirm = hasFile;
 
   const verb = isActive ? "Cancel" : hasFile ? "Delete" : "Remove";
-  const variant = isActive ? "ghost" : "ghost";
 
   const handleClick = async () => {
     if (needsConfirm) {
@@ -481,7 +765,7 @@ function LifecycleAction({ request, onDelete }) {
     <>
       <Button
         size="sm"
-        variant={variant}
+        variant="ghost"
         loading={busy && !confirmOpen}
         onClick={handleClick}
         iconLeft={
@@ -510,24 +794,50 @@ function LifecycleAction({ request, onDelete }) {
   );
 }
 
-/* ─── Mini Player — signed-URL streaming with range support.
-     Renders <video> for video requests so the dashboard previews the picture,
-     not just the soundtrack. Both elements share the same play/pause API.  ─── */
+/* ─── Mini Player — signed-URL streaming with multi-part chapter selector ── */
 function MiniPlayer({ request, className = "" }) {
   const getAccessToken = useStore((s) => s.getAccessToken);
-  const [state, setState] = useState("idle"); // idle | loading | playing | paused | error
+  const [state, setState] = useState("idle");
   const [error, setError] = useState(null);
+  const [partIdx, setPartIdx] = useState(0);
   const mediaRef = useRef(null);
-  const loadedRef = useRef(false);
+  const loadedUrlRef = useRef(null);
 
   const isVideo = request.type === "video";
   const MediaTag = isVideo ? "video" : "audio";
-  const streamUrl = request.file_path?.replace("/api/downloads/", "/api/stream/");
+  const parts =
+    Array.isArray(request.files) && request.files.length > 1
+      ? request.files
+      : null;
+
+  const currentStreamUrl = parts
+    ? `/api/stream/${parts[partIdx]?.profile}/${encodeURIComponent(parts[partIdx]?.name || "")}`
+    : request.file_path?.replace("/api/downloads/", "/api/stream/");
+
+  const loadAndPlay = async (targetUrl) => {
+    setState("loading");
+    setError(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error("Session expired — log in again");
+      if (mediaRef.current) {
+        mediaRef.current.src = targetUrl;
+        mediaRef.current.load();
+        loadedUrlRef.current = targetUrl;
+        await mediaRef.current.play().catch(() => {});
+      }
+      setState("playing");
+    } catch (e) {
+      loadedUrlRef.current = null;
+      setError(e.message || "Preview unavailable");
+      setState("error");
+    }
+  };
 
   const handleToggle = async () => {
     if (state === "loading") return;
 
-    if (mediaRef.current && loadedRef.current) {
+    if (mediaRef.current && loadedUrlRef.current === currentStreamUrl) {
       if (mediaRef.current.paused) {
         await mediaRef.current.play().catch(() => {});
         setState("playing");
@@ -538,47 +848,54 @@ function MiniPlayer({ request, className = "" }) {
       return;
     }
 
-    setState("loading");
-    setError(null);
-    try {
-      // Mints the jj_media cookie the media element authenticates with —
-      // keeps the token out of URLs and proxy access logs.
-      const token = await getAccessToken();
-      if (!token) throw new Error("Session expired — log in again");
-      if (mediaRef.current) {
-        mediaRef.current.src = streamUrl;
-        mediaRef.current.load();
-        loadedRef.current = true;
-        await mediaRef.current.play().catch(() => {});
-      }
-      setState("playing");
-    } catch (e) {
-      loadedRef.current = false;
-      setError(e.message || "Preview unavailable");
-      setState("error");
+    await loadAndPlay(currentStreamUrl);
+  };
+
+  const handlePartChange = async (idx) => {
+    setPartIdx(idx);
+    if (state === "playing" || state === "paused") {
+      const nextPart = parts[idx];
+      const nextUrl = `/api/stream/${nextPart.profile}/${encodeURIComponent(nextPart.name)}`;
+      await loadAndPlay(nextUrl);
     }
   };
 
   return (
-    <div className={cx("flex items-center gap-2", className, isVideo && "flex-col items-start")}>
-      <Button
-        size="xs"
-        variant="secondary"
-        onClick={handleToggle}
-        loading={state === "loading"}
-        iconLeft={
-          state === "playing" ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />
-        }
-      >
-        {state === "playing" ? "Pause" : state === "paused" ? "Resume" : "Preview"}
-      </Button>
+    <div className={cx("flex items-center gap-2 flex-wrap", className, isVideo && "flex-col items-start")}>
+      <div className="flex items-center gap-2">
+        <Button
+          size="xs"
+          variant="secondary"
+          onClick={handleToggle}
+          loading={state === "loading"}
+          iconLeft={
+            state === "playing" ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />
+          }
+        >
+          {state === "playing" ? "Pause" : state === "paused" ? "Resume" : "Preview"}
+        </Button>
+        {parts && (
+          <Select
+            size="sm"
+            value={partIdx}
+            onChange={(e) => handlePartChange(Number(e.target.value))}
+            aria-label="Choose chapter to preview"
+          >
+            {parts.map((p, i) => (
+              <option key={p.name} value={i}>
+                Part {i + 1} of {parts.length}
+              </option>
+            ))}
+          </Select>
+        )}
+      </div>
       <MediaTag
         ref={mediaRef}
         controls
         preload="none"
         onError={() => {
-          if (!loadedRef.current) return;
-          loadedRef.current = false;
+          if (!loadedUrlRef.current) return;
+          loadedUrlRef.current = null;
           setError("Preview unavailable");
           setState("error");
         }}
@@ -600,7 +917,7 @@ function MiniPlayer({ request, className = "" }) {
   );
 }
 
-/* ─── Download Action — open rename dialog, then fetch + save with chosen name ─── */
+/* ─── Download Action — one-tap save, optional rename, and ZIP bundle ──── */
 function sanitizeFilename(name) {
   // eslint-disable-next-line no-control-regex -- control chars are illegal in filenames
   return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").trim().slice(0, 100);
@@ -613,34 +930,23 @@ function formatBytes(n) {
 }
 
 function DownloadAction({ request }) {
+  const showToast = useStore((s) => s.showToast);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(null);
   const defaultName = sanitizeFilename(request.title) || "song";
   const [filename, setFilename] = useState(defaultName);
   const [downloading, setDownloading] = useState(false);
 
-  // Multi-part uploads (audiobooks) get a part list instead of the rename
-  // field — each part is fetched straight from the downloads endpoint.
   const parts =
     Array.isArray(request.files) && request.files.length > 1
       ? request.files
       : null;
 
-  // Extension follows the stored file — .mpg for videos, .mp3 for audio.
   const fileExt =
     request.file_path?.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase() || "mp3";
 
-  const openDialog = () => {
-    setFilename(defaultName);
-    setOpen(true);
-  };
-
-  const handleDownload = async () => {
-    const safeName = sanitizeFilename(filename);
-    if (!safeName) {
-      setError("Pick a filename");
-      return;
-    }
+  const triggerSave = async (chosenName) => {
+    const safeName = sanitizeFilename(chosenName) || defaultName;
     setDownloading(true);
     setError(null);
     try {
@@ -658,39 +964,43 @@ function DownloadAction({ request }) {
       setOpen(false);
     } catch {
       setError("Download failed — try again");
+      showToast("Download failed — try again", "error");
     } finally {
       setDownloading(false);
     }
   };
 
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="primary"
-        onClick={openDialog}
-        iconLeft={<Download className="w-3.5 h-3.5" />}
-      >
-        Download
-      </Button>
+  if (parts) {
+    return (
+      <>
+        <Button
+          as="a"
+          href={`/api/requests/${request.id}/bundle`}
+          download
+          size="sm"
+          variant="primary"
+          iconLeft={<Archive className="w-3.5 h-3.5" />}
+        >
+          Download all (.zip)
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => setOpen(true)}
+          iconLeft={<Download className="w-3.5 h-3.5" />}
+        >
+          {parts.length} parts
+        </Button>
 
-      <ConfirmDialog
-        open={open}
-        onClose={() => !downloading && setOpen(false)}
-        onConfirm={parts ? () => setOpen(false) : handleDownload}
-        loading={downloading}
-        title={parts ? `Download ${parts.length} parts` : "Download as"}
-        description={
-          parts
-            ? "Grab every part, then drop them into an Audiobooks folder on the device — numbered names keep them in order."
-            : fileExt === "mpg"
-              ? "Pick a filename for your saved copy. Video files come down as .mpg — drop them on the iPod and play via Rockbox's mpegplayer."
-              : `Pick a filename for your saved copy. The file is downloaded as .${fileExt}.`
-        }
-        confirmLabel={parts ? "Done" : "Save file"}
-        variant="primary"
-      >
-        {parts ? (
+        <ConfirmDialog
+          open={open}
+          onClose={() => setOpen(false)}
+          onConfirm={() => setOpen(false)}
+          title={`Download ${parts.length} parts`}
+          description="Or grab the single .zip above — it already puts all chapters and cover.jpg in one folder."
+          confirmLabel="Done"
+          variant="primary"
+        >
           <ul className="space-y-1.5 max-h-64 overflow-y-auto">
             {parts.map((f, i) => (
               <li key={f.name}>
@@ -710,7 +1020,53 @@ function DownloadAction({ request }) {
               </li>
             ))}
           </ul>
-        ) : (
+        </ConfirmDialog>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {/* One-tap direct download */}
+      <Button
+        size="sm"
+        variant="primary"
+        loading={downloading && !open}
+        onClick={() => triggerSave(defaultName)}
+        iconLeft={<Download className="w-3.5 h-3.5" />}
+      >
+        Download
+      </Button>
+      {/* Optional rename-before-saving modal */}
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          setFilename(defaultName);
+          setError(null);
+          setOpen(true);
+        }}
+        title="Download with a different filename"
+        aria-label={`Download ${request.title} with custom filename`}
+        className="text-[var(--text-muted)] px-2"
+      >
+        <Pencil className="w-3.5 h-3.5" />
+      </Button>
+
+      <ConfirmDialog
+        open={open}
+        onClose={() => !downloading && setOpen(false)}
+        onConfirm={() => triggerSave(filename)}
+        loading={downloading}
+        title="Download as"
+        description={
+          request.type === "video"
+            ? `Pick a filename for your saved video (.${fileExt}). Videos play on a computer (neither player plays video).`
+            : `Pick a filename for your saved copy. The file downloads as .${fileExt}.`
+        }
+        confirmLabel="Save file"
+        variant="primary"
+      >
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <Input
@@ -720,7 +1076,7 @@ function DownloadAction({ request }) {
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  handleDownload();
+                  triggerSave(filename);
                 }
               }}
               className="flex-1"
@@ -730,9 +1086,7 @@ function DownloadAction({ request }) {
               .{fileExt}
             </span>
           </div>
-          {error && (
-            <p className="text-xs text-[var(--danger)]">{error}</p>
-          )}
+          {error && <p className="text-xs text-[var(--danger)]">{error}</p>}
           {filename !== defaultName && (
             <button
               type="button"
@@ -743,7 +1097,6 @@ function DownloadAction({ request }) {
             </button>
           )}
         </div>
-        )}
       </ConfirmDialog>
     </>
   );

@@ -249,7 +249,7 @@ describe('requests', () => {
       .post('/api/requests')
       .set('X-Session-Id', parentSession)
       .send({
-        profile: 'ipod',
+        profile: 'dap',
         title: 'R. J. Palacio - Wonder',
         type: 'audiobook',
         searchQuery: 'wonder',
@@ -266,12 +266,12 @@ describe('requests', () => {
     expect(res.body.status).toBe('completed');
     expect(res.body.files).toHaveLength(2);
     expect(res.body.file_path).toBe(
-      `/api/downloads/ipod/${res.body.files[0].name}`,
+      `/api/downloads/dap/${res.body.files[0].name}`,
     );
     expect(res.body.file_size_bytes).toBeGreaterThan(0);
     for (const f of res.body.files) {
       expect(
-        fs.existsSync(path.join(process.env.DOWNLOAD_DIR, 'ipod', f.name)),
+        fs.existsSync(path.join(process.env.DOWNLOAD_DIR, 'dap', f.name)),
       ).toBe(true);
     }
 
@@ -303,7 +303,7 @@ describe('requests', () => {
       .post('/api/requests')
       .set('X-Session-Id', parentSession)
       .send({
-        profile: 'ipod',
+        profile: 'dap',
         title: 'A Song',
         type: 'music',
         url: 'https://youtu.be/abc123def45',
@@ -321,7 +321,7 @@ describe('requests', () => {
       .post('/api/requests')
       .set('X-Session-Id', parentSession)
       .send({
-        profile: 'ipod',
+        profile: 'dap',
         title: 'Some Book',
         type: 'audiobook',
         searchQuery: 'some book',
@@ -339,7 +339,7 @@ describe('requests', () => {
       .post('/api/requests')
       .set('X-Session-Id', parentSession)
       .send({
-        profile: 'ipod',
+        profile: 'dap',
         title: 'Parent Track',
         type: 'music',
         searchQuery: 'parent track',
@@ -360,7 +360,7 @@ describe('file routes', () => {
     expect([400, 404]).toContain(traversal.status);
 
     const otherProfile = await request(app)
-      .get('/api/downloads/ipod/song.mp3')
+      .get('/api/downloads/dap/song.mp3')
       .set('X-Session-Id', childSession);
     expect(otherProfile.status).toBe(403);
 
@@ -404,7 +404,7 @@ describe('file routes', () => {
 
     // A child's token can't reach the other profile
     const otherProfile = await request(app).get(
-      `/api/stream/ipod/token-song.mp3?token=${token}`,
+      `/api/stream/dap/token-song.mp3?token=${token}`,
     );
     expect(otherProfile.status).toBe(403);
   });
@@ -574,7 +574,7 @@ describe('duplicate tracking', () => {
 
     const otherDevice = await request(app)
       .get('/api/requests/check-duplicate')
-      .query({ title: 'artist x — song y', profile: 'ipod' })
+      .query({ title: 'artist x — song y', profile: 'dap' })
       .set('X-Session-Id', childSession);
     expect(otherDevice.body).toMatchObject({ sameProfile: 0, otherProfile: 1 });
 
@@ -596,7 +596,7 @@ describe('duplicate tracking', () => {
 });
 
 describe('video requests', () => {
-  it('rejects video for the Yoto and video without a URL', async () => {
+  it('accepts video for the Yoto and rejects video without a URL', async () => {
     const yoto = await request(app)
       .post('/api/requests')
       .set('X-Session-Id', childSession)
@@ -607,13 +607,13 @@ describe('video requests', () => {
         type: 'video',
         searchQuery: 'a video',
       });
-    expect(yoto.status).toBe(400);
+    expect(yoto.status).toBe(200);
 
     const noUrl = await request(app)
       .post('/api/requests')
       .set('X-Session-Id', parentSession)
       .send({
-        profile: 'ipod',
+        profile: 'dap',
         title: 'A Video',
         type: 'video',
         searchQuery: 'a video',
@@ -621,12 +621,12 @@ describe('video requests', () => {
     expect(noUrl.status).toBe(400);
   });
 
-  it('accepts an iPod video request and queues the download', async () => {
+  it('accepts a DAP video request and queues the download', async () => {
     const res = await request(app)
       .post('/api/requests')
       .set('X-Session-Id', parentSession)
       .send({
-        profile: 'ipod',
+        profile: 'dap',
         title: 'Cool Video',
         url: 'https://www.youtube.com/watch?v=ZbZSe6N_BXs',
         type: 'video',
@@ -642,18 +642,18 @@ describe('video requests', () => {
   });
 
   it('streams .mpg with a video content type and ranges', async () => {
-    const dir = path.join(process.env.DOWNLOAD_DIR, 'ipod');
+    const dir = path.join(process.env.DOWNLOAD_DIR, 'dap');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'clip.mpg'), 'videobytes-here');
 
     const full = await request(app)
-      .get('/api/stream/ipod/clip.mpg')
+      .get('/api/stream/dap/clip.mpg')
       .set('X-Session-Id', parentSession);
     expect(full.status).toBe(200);
     expect(full.headers['content-type']).toBe('video/mpeg');
 
     const ranged = await request(app)
-      .get('/api/stream/ipod/clip.mpg')
+      .get('/api/stream/dap/clip.mpg')
       .set('X-Session-Id', parentSession)
       .set('Range', 'bytes=0-4');
     expect(ranged.status).toBe(206);
@@ -665,25 +665,25 @@ describe('video requests', () => {
       .post('/api/requests')
       .set('X-Session-Id', parentSession)
       .send({
-        profile: 'ipod',
+        profile: 'dap',
         title: 'Same Song',
         url: 'https://www.youtube.com/watch?v=ZbZSe6N_BXs',
         type: 'music',
         searchQuery: 'same song',
       });
     db.prepare(
-      "UPDATE requests SET status = 'completed', file_path = '/api/downloads/ipod/Same Song.mp3' WHERE id = ?",
+      "UPDATE requests SET status = 'completed', file_path = '/api/downloads/dap/Same Song.mp3' WHERE id = ?",
     ).run(music.body.id);
 
     const videoDup = await request(app)
       .get('/api/requests/check-duplicate')
-      .query({ title: 'Same Song', profile: 'ipod', type: 'video' })
+      .query({ title: 'Same Song', profile: 'dap', type: 'video' })
       .set('X-Session-Id', parentSession);
     expect(videoDup.body.count).toBe(0);
 
     const musicDup = await request(app)
       .get('/api/requests/check-duplicate')
-      .query({ title: 'Same Song', profile: 'ipod', type: 'music' })
+      .query({ title: 'Same Song', profile: 'dap', type: 'music' })
       .set('X-Session-Id', parentSession);
     expect(musicDup.body.sameProfile).toBe(1);
   });
@@ -758,9 +758,9 @@ describe('user management', () => {
     const created = await request(app)
       .post('/api/users')
       .set('X-Session-Id', parentSession)
-      .send({ username: 'rosie', pin: '4321', profile: 'ipod', displayName: 'Rosie' });
+      .send({ username: 'rosie', pin: '4321', profile: 'dap', displayName: 'Rosie' });
     expect(created.status).toBe(201);
-    expect(created.body).toMatchObject({ username: 'rosie', role: 'child', profile: 'ipod' });
+    expect(created.body).toMatchObject({ username: 'rosie', role: 'child', profile: 'dap' });
 
     const session = await login('rosie', '4321');
 
@@ -844,5 +844,151 @@ describe('user management', () => {
       .delete(`/api/users/${rosie.id}`)
       .set('X-Session-Id', parentSession);
     expect(removed.status).toBe(200);
+  });
+});
+
+describe('self-serve & parent enhancements', () => {
+  let freshChildSession;
+  beforeAll(async () => {
+    // Earlier user-management test rotated kid's PIN, invalidating childSession
+    freshChildSession = await login('kid', '5678');
+  });
+
+  it('lets a parent rename a request and recomputes artist + track_key', async () => {
+    const created = await request(app)
+      .post('/api/requests')
+      .set('X-Session-Id', freshChildSession)
+      .send({
+        profile: 'yoto',
+        title: 'Untitled YouTube track',
+        url: 'https://www.youtube.com/watch?v=ZbZSe6N_BXs',
+        type: 'music',
+        searchQuery: 'happy',
+      });
+
+    const denied = await request(app)
+      .patch(`/api/requests/${created.body.id}`)
+      .set('X-Session-Id', freshChildSession)
+      .send({ title: 'Kid Rename' });
+    expect(denied.status).toBe(403);
+
+    const renamed = await request(app)
+      .patch(`/api/requests/${created.body.id}`)
+      .set('X-Session-Id', parentSession)
+      .send({ title: 'Bruno Mars - Count on Me (Official Audio)' });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.title).toBe('Bruno Mars - Count on Me');
+    expect(renamed.body.artist).toBe('Bruno Mars');
+  });
+
+  it('tracks device sync status and builds a ZIP bundle with cover.jpg for DAP', async () => {
+    const created = await request(app)
+      .post('/api/requests')
+      .set('X-Session-Id', parentSession)
+      .send({
+        profile: 'dap',
+        title: 'Roald Dahl - Matilda',
+        type: 'audiobook',
+        searchQuery: 'matilda',
+      });
+
+    const uploaded = await request(app)
+      .post(`/api/requests/${created.body.id}/upload`)
+      .set('X-Session-Id', parentSession)
+      .attach('files', Buffer.from('ID3-chapter-1'), '01-ch1.mp3')
+      .attach('files', Buffer.from('ID3-chapter-2'), '02-ch2.mp3');
+    expect(uploaded.status).toBe(200);
+
+    // Toggle synced_at on and off
+    const synced = await request(app)
+      .post(`/api/requests/${created.body.id}/synced`)
+      .set('X-Session-Id', parentSession)
+      .send({ synced: true });
+    expect(synced.status).toBe(200);
+    expect(synced.body.synced_at).toBeTruthy();
+
+    const unsynced = await request(app)
+      .post(`/api/requests/${created.body.id}/synced`)
+      .set('X-Session-Id', parentSession)
+      .send({ synced: false });
+    expect(unsynced.status).toBe(200);
+    expect(unsynced.body.synced_at).toBeNull();
+
+    // Single-request ZIP bundle puts DAP audiobook chapters inside Audiobooks/<Title>/
+    const bundleRes = await request(app)
+      .get(`/api/requests/${created.body.id}/bundle`)
+      .set('X-Session-Id', parentSession)
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    expect(bundleRes.status).toBe(200);
+    expect(bundleRes.headers['content-type']).toContain('application/zip');
+    expect(bundleRes.body.readUInt32LE(0)).toBe(0x04034b50);
+    expect(bundleRes.body.toString('utf8')).toContain('Audiobooks/Roald Dahl - Matilda/');
+
+    // Family library shows DAP's completed book to the Yoto child!
+    const fam = await request(app)
+      .get('/api/library/family')
+      .set('X-Session-Id', freshChildSession);
+    expect(fam.status).toBe(200);
+    expect(fam.body.some((r) => r.id === created.body.id)).toBe(true);
+  });
+
+  it('retries failed downloads via retry-all-dummy', async () => {
+    const created = await request(app)
+      .post('/api/requests')
+      .set('X-Session-Id', parentSession)
+      .send({
+        profile: 'yoto',
+        title: 'Failed Track - Artist',
+        url: 'https://www.youtube.com/watch?v=ZbZSe6N_BXs',
+        type: 'music',
+        searchQuery: 'failed',
+      });
+    db.prepare("UPDATE requests SET status = 'failed', error_message = 'network error' WHERE id = ?").run(
+      created.body.id,
+    );
+
+    const retried = await request(app)
+      .post('/api/requests/retry-all-dummy')
+      .set('X-Session-Id', parentSession);
+    expect(retried.status).toBe(200);
+    expect(retried.body.queued).toBeGreaterThanOrEqual(1);
+    expect(retried.body.titles).toContain('Failed Track - Artist');
+  });
+
+  it('saves and validates parent notification webhook settings', async () => {
+    const denied = await request(app)
+      .get('/api/settings')
+      .set('X-Session-Id', freshChildSession);
+    expect(denied.status).toBe(403);
+
+    const bad = await request(app)
+      .patch('/api/settings')
+      .set('X-Session-Id', parentSession)
+      .send({ webhookUrl: 'not-a-url' });
+    expect(bad.status).toBe(400);
+
+    const saved = await request(app)
+      .patch('/api/settings')
+      .set('X-Session-Id', parentSession)
+      .send({ webhookUrl: 'https://ntfy.sh/jamjar-test-topic' });
+    expect(saved.status).toBe(200);
+    expect(saved.body.webhookUrl).toBe('https://ntfy.sh/jamjar-test-topic');
+
+    const loaded = await request(app)
+      .get('/api/settings')
+      .set('X-Session-Id', parentSession);
+    expect(loaded.status).toBe(200);
+    expect(loaded.body.webhookUrl).toBe('https://ntfy.sh/jamjar-test-topic');
+
+    // Clear webhook so subsequent tests don't trigger outbound calls
+    await request(app)
+      .patch('/api/settings')
+      .set('X-Session-Id', parentSession)
+      .send({ webhookUrl: '' });
   });
 });

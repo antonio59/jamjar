@@ -21,6 +21,7 @@ import {
   Tooltip,
 } from "recharts";
 import useStore from "../store/useStore";
+import { PROFILES, getProfileMeta } from "../config/profiles";
 import {
   Card,
   SectionHeader,
@@ -149,8 +150,8 @@ export default function Analytics() {
           <Breakdown
             total={data.total}
             items={[
-              { label: "📻 Yoto", value: data.byProfile.yoto, color: "var(--yoto)" },
-              { label: "🎧 iPod", value: data.byProfile.ipod, color: "var(--ipod)" },
+              { label: `${PROFILES.yoto.emoji} ${PROFILES.yoto.label}`, value: data.byProfile.yoto, color: "var(--yoto)" },
+              { label: `${PROFILES.dap.emoji} ${PROFILES.dap.label}`, value: data.byProfile.dap, color: "var(--dap)" },
             ]}
           />
         </Card>
@@ -265,7 +266,7 @@ export default function Analytics() {
                   <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                     <StatusBadge status={r.status} />
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      {r.profile === "yoto" ? "📻 Yoto" : "🎧 iPod"} ·{" "}
+                      {getProfileMeta(r.profile).emoji} {getProfileMeta(r.profile).label} ·{" "}
                       {r.type === "audiobook"
                         ? "Audiobook"
                         : r.type === "video"

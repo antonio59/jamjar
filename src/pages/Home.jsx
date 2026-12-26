@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { Link as RouterLink } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Music,
@@ -7,18 +8,21 @@ import {
   Search,
   Link as LinkIcon,
   CheckCircle,
-  ChevronLeft,
-  ChevronRight,
   Sparkles,
   AlertTriangle,
   Loader2,
+  ListMusic,
+  Heart,
+  PenLine,
+  ArrowRight,
+  Check,
 } from "lucide-react";
 import useStore from "../store/useStore";
 import { thumbUrl } from "../api/client";
+import { PROFILE_LIST, getProfileMeta, getOtherProfile } from "../config/profiles";
 import ConfettiBurst from "../components/ConfettiBurst";
 import {
   Card,
-  Stepper,
   SegmentedControl,
   Button,
   Badge,
@@ -33,24 +37,49 @@ function isYouTubeUrl(s = "") {
   return /youtube\.com|youtu\.be/.test(s);
 }
 
-const PROFILE_OPTIONS = [
-  { value: "yoto", label: "Yoto", icon: <span aria-hidden>📻</span> },
-  { value: "ipod", label: "iPod", icon: <span aria-hidden>🎧</span> },
+function isPlaylistUrl(s = "") {
+  return s.includes("playlist?") || s.includes("list=");
+}
+
+const TYPE_CARDS = [
+  {
+    value: "music",
+    label: "Music",
+    hint: "Songs & playlists",
+    icon: Music,
+    emoji: "🎵",
+  },
+  {
+    value: "audiobook",
+    label: "Audiobook",
+    hint: "Stories & books",
+    icon: Book,
+    emoji: "📚",
+  },
+  {
+    value: "video",
+    label: "Video",
+    hint: "Saved for computer",
+    icon: Film,
+    emoji: "🎬",
+  },
 ];
 
-const TYPE_OPTIONS = [
-  { value: "music", label: "Music", icon: <Music className="w-4 h-4" /> },
-  { value: "video", label: "Video", icon: <Film className="w-4 h-4" /> },
-  { value: "audiobook", label: "Audiobook", icon: <Book className="w-4 h-4" /> },
-];
-
-// Labels the dashboard uses too — one map keeps them in sync.
 const TYPE_LABELS = { music: "Music", video: "Video", audiobook: "Audiobook" };
 
-const SOURCE_OPTIONS = [
-  { value: "search", label: "Search", icon: <Search className="w-4 h-4" /> },
-  { value: "url", label: "Paste YouTube link", icon: <LinkIcon className="w-4 h-4" /> },
-];
+// Per-device duplicate wording
+function duplicateMessage(dup, profile) {
+  if (!dup) return null;
+  const here = getProfileMeta(profile).definiteLabel;
+  const other = getOtherProfile(profile)?.definiteLabel || "the other device";
+  const parts = [];
+  if (dup.sameProfile > 0) parts.push(`already in ${here} library`);
+  if (dup.otherProfile > 0) parts.push(`already on ${other}`);
+  if (dup.inFlight > 0 && dup.sameProfile === 0)
+    parts.push(`already on its way to ${here}`);
+  if (parts.length === 0) return null;
+  return `This track is ${parts.join(" and ")}.`;
+}
 
 export default function Home() {
   const {
@@ -58,116 +87,184 @@ export default function Home() {
     createRequest,
     search,
     searchBooks,
+    searchLibriVox,
     getVideoInfo,
+    getPlaylistInfo,
+    getFamilyLibrary,
     checkDuplicate,
     showToast,
   } = useStore();
 
   const isParent = user.role === "parent";
 
-  // ── State ─────────────────────────────────────────────────────────────────
-  const [step, setStep] = useState(isParent ? 0 : 1);
+  // ── Core selection state ──────────────────────────────────────────────────
   const [profile, setProfile] = useState(isParent ? "yoto" : user.profile);
   const [type, setType] = useState("music");
-  const [source, setSource] = useState("search"); // music sub-mode
+  const [source, setSource] = useState("search"); // search | url | family | manual
+  const [allowExplicit, setAllowExplicit] = useState(false);
 
+  // ── Search state (debounced + race-safe) ──────────────────────────────────
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
+  const [librivoxResults, setLibrivoxResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [searchedOnce, setSearchedOnce] = useState(false);
   const [selectedTrack, setSelectedTrack] = useState(null);
   const [duplicateInfo, setDuplicateInfo] = useState(null);
+  const searchTimerRef = useRef(null);
+  const searchAbortRef = useRef(null);
 
-  // URL paste
+  // ── URL / Playlist paste state ────────────────────────────────────────────
   const [urlInput, setUrlInput] = useState("");
   const [urlTitle, setUrlTitle] = useState("");
   const [urlPreview, setUrlPreview] = useState(null);
+  const [playlistInfo, setPlaylistInfo] = useState(null);
+  const [playlistSelected, setPlaylistSelected] = useState(new Set());
   const [urlLoading, setUrlLoading] = useState(false);
   const [urlError, setUrlError] = useState(null);
   const urlDebounce = useRef(null);
 
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(null); // null | { type, kind }
+  // ── Free-text audiobook fallback ──────────────────────────────────────────
+  const [manualBookTitle, setManualBookTitle] = useState("");
+  const [manualBookAuthor, setManualBookAuthor] = useState("");
 
-  // Reset downstream state when upstream choice changes
-  const clearSelection = () => {
+  // ── Sister's picks (family library) ───────────────────────────────────────
+  const [familyItems, setFamilyItems] = useState([]);
+  const [familyLoading, setFamilyLoading] = useState(false);
+
+  // ── Submission state ──────────────────────────────────────────────────────
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(null);
+
+  const profileMeta = getProfileMeta(profile);
+  const otherProfile = getOtherProfile(profile);
+
+  const clearSelection = useCallback(() => {
+    clearTimeout(searchTimerRef.current);
+    searchAbortRef.current?.abort();
+    clearTimeout(urlDebounce.current);
     setQuery("");
     setResults([]);
+    setLibrivoxResults([]);
+    setSearching(false);
+    setSearchedOnce(false);
     setSelectedTrack(null);
+    setDuplicateInfo(null);
     setUrlInput("");
     setUrlTitle("");
     setUrlPreview(null);
+    setPlaylistInfo(null);
+    setPlaylistSelected(new Set());
+    setUrlLoading(false);
     setUrlError(null);
-    setSearchedOnce(false);
-    setDuplicateInfo(null);
-  };
+    setManualBookTitle("");
+    setManualBookAuthor("");
+  }, []);
 
-  // Duplicate check — resets happen in clearSelection/handleSearch so this
-  // effect only fetches for a newly selected track
+  const loadFamilyLibrary = useCallback(
+    (targetProfile) => {
+      setFamilyLoading(true);
+      getFamilyLibrary(targetProfile)
+        .then((items) => setFamilyItems(items || []))
+        .finally(() => setFamilyLoading(false));
+    },
+    [getFamilyLibrary],
+  );
+
+  // Duplicate check whenever a track is selected
   useEffect(() => {
     if (!selectedTrack) return;
-    checkDuplicate(selectedTrack.title, profile, type).then(setDuplicateInfo);
+    let active = true;
+    checkDuplicate(selectedTrack.title, profile, type).then((info) => {
+      if (active) setDuplicateInfo(info);
+    });
+    return () => {
+      active = false;
+    };
   }, [selectedTrack, profile, type, checkDuplicate]);
 
-  // ── Step navigation ──────────────────────────────────────────────────────
-  const steps = useMemo(() => {
-    const base = [
-      {
-        id: "type",
-        label: "Type",
-        hint: profile === "ipod" ? "Music, video or audiobook" : "Music or audiobook",
-      },
-      { id: "source", label: "Find content", hint: type === "audiobook" ? "Search Open Library" : "Search or paste link" },
-      { id: "confirm", label: "Confirm", hint: "Review and send" },
-    ];
-    if (isParent) {
-      return [
-        { id: "device", label: "Device", hint: "Yoto or iPod" },
-        ...base,
-      ];
-    }
-    return base;
-  }, [isParent, type, profile]);
+  // ── Debounced search runner ───────────────────────────────────────────────
+  const runSearch = useCallback(
+    async (q, explicitOverride = null) => {
+      const trimmed = q.trim();
+      searchAbortRef.current?.abort();
+      if (trimmed.length < 2) {
+        setResults([]);
+        setLibrivoxResults([]);
+        setSearching(false);
+        setSearchedOnce(false);
+        return;
+      }
 
-  const stepIdx = step; // already 0-based
-  const canAdvance = () => {
-    const id = steps[stepIdx]?.id;
-    if (id === "device") return !!profile;
-    if (id === "type") return !!type;
-    if (id === "source") {
-      if (type === "audiobook") return !!selectedTrack;
-      return source === "search" ? !!selectedTrack : isYouTubeUrl(urlInput);
-    }
-    return true;
-  };
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      setSearching(true);
+      const useExplicit = explicitOverride !== null ? explicitOverride : allowExplicit;
 
-  const next = () => canAdvance() && setStep((s) => Math.min(s + 1, steps.length - 1));
-  const back = () => setStep((s) => Math.max(s - 1, 0));
-  const goTo = (idx) => idx <= step && setStep(idx);
+      try {
+        if (type === "audiobook") {
+          const [openLib, lv] = await Promise.all([
+            searchBooks(trimmed, { signal: controller.signal }),
+            searchLibriVox(trimmed, { signal: controller.signal }),
+          ]);
+          if (controller.signal.aborted) return;
+          setResults(openLib || []);
+          setLibrivoxResults(lv || []);
+        } else {
+          const r = await search(trimmed, type, {
+            allowExplicit: isParent && useExplicit,
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+          setResults(r || []);
+          setLibrivoxResults([]);
+        }
+        setSearchedOnce(true);
+      } catch (err) {
+        if (err?.name === "CanceledError" || err?.code === "ERR_CANCELED") return;
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
+    },
+    [type, isParent, allowExplicit, search, searchBooks, searchLibriVox],
+  );
 
-  // ── Searches ──────────────────────────────────────────────────────────────
-  const handleSearch = async (q) => {
-    setQuery(q);
+  const handleQueryChange = (val) => {
+    setQuery(val);
     setSelectedTrack(null);
     setDuplicateInfo(null);
-    if (q.length < 2) {
+    clearTimeout(searchTimerRef.current);
+    if (val.trim().length < 2) {
+      searchAbortRef.current?.abort();
       setResults([]);
+      setLibrivoxResults([]);
+      setSearching(false);
       setSearchedOnce(false);
       return;
     }
-    setSearching(true);
-    const fn = type === "audiobook" ? searchBooks : (qq) => search(qq, type);
-    const r = await fn(q);
-    setResults(r || []);
-    setSearchedOnce(true);
-    setSearching(false);
+    searchTimerRef.current = setTimeout(() => {
+      runSearch(val);
+    }, 380);
   };
 
+  // Cleanup timers/aborts on unmount
+  useEffect(() => {
+    return () => {
+      clearTimeout(searchTimerRef.current);
+      clearTimeout(urlDebounce.current);
+      searchAbortRef.current?.abort();
+    };
+  }, []);
+
+  // ── URL / Playlist input handler ──────────────────────────────────────────
   const handleUrlChange = (val) => {
     setUrlInput(val);
     setUrlPreview(null);
+    setPlaylistInfo(null);
+    setPlaylistSelected(new Set());
     setUrlTitle("");
     setUrlError(null);
+    clearTimeout(urlDebounce.current);
     if (!val.trim()) return;
     if (!isYouTubeUrl(val)) {
       setUrlError(
@@ -176,106 +273,222 @@ export default function Home() {
       return;
     }
 
-    clearTimeout(urlDebounce.current);
     urlDebounce.current = setTimeout(async () => {
       setUrlLoading(true);
       try {
-        const info = await getVideoInfo(val);
-        if (info?.title) {
-          setUrlPreview(info);
-          setUrlTitle(info.title);
+        if (isPlaylistUrl(val)) {
+          const info = await getPlaylistInfo(val, {
+            allowExplicit: isParent && allowExplicit,
+          });
+          if (info?.tracks?.length > 0) {
+            setPlaylistInfo(info);
+            setPlaylistSelected(new Set(info.tracks.slice(0, 10).map((t) => t.id)));
+          } else {
+            // Fall back to single video preview if it's a video with a mix/list param
+            const single = await getVideoInfo(val);
+            if (single?.title) {
+              setUrlPreview(single);
+              setUrlTitle(single.title);
+            } else {
+              setUrlError("Couldn't read that playlist. Make sure it's public or unlisted.");
+            }
+          }
         } else {
-          setUrlError(
-            "Couldn't read that video. It may be private, removed, or region-locked.",
-          );
+          const info = await getVideoInfo(val);
+          if (info?.title) {
+            setUrlPreview(info);
+            setUrlTitle(info.title);
+          } else {
+            setUrlError(
+              "Couldn't read that video. It may be private, removed, or region-locked.",
+            );
+          }
         }
       } catch {
         setUrlError(
-          "Couldn't read that video. It may be private, removed, or region-locked.",
+          "Couldn't read that link. It may be private, removed, or region-locked.",
         );
       }
       setUrlLoading(false);
-    }, 500);
+    }, 450);
   };
 
-  // ── Submit ────────────────────────────────────────────────────────────────
-  const buildPayload = () => {
-    if (type !== "audiobook") {
-      if (source === "search" && selectedTrack) {
-        return {
+  // ── Build single or multi-track payload ───────────────────────────────────
+  const buildPayloads = () => {
+    const explicitFlag = isParent && allowExplicit ? { allowExplicit: true } : {};
+
+    if (source === "url" && playlistInfo && playlistSelected.size > 0) {
+      return playlistInfo.tracks
+        .filter((t) => playlistSelected.has(t.id))
+        .map((t) => ({
           profile,
-          title: selectedTrack.title,
-          url: selectedTrack.url,
-          type,
-          searchQuery: query,
-          thumbnail: selectedTrack.thumbnail,
-          duration: selectedTrack.duration,
-          direct: isParent,
-        };
-      }
-      if (source === "url" && isYouTubeUrl(urlInput)) {
-        return {
-          profile,
-          title: urlTitle.trim() || urlPreview?.title || "Untitled YouTube track",
-          url: urlInput,
+          title: t.title,
+          url: t.url,
           type,
           searchQuery: urlInput,
-          thumbnail: urlPreview?.thumbnail || "",
-          duration: urlPreview?.duration || "Unknown",
+          thumbnail: t.thumbnail || "",
+          duration: t.duration || "Unknown",
           direct: isParent,
-        };
+          ...explicitFlag,
+        }));
+    }
+
+    if (type === "audiobook" && source === "manual") {
+      const t = manualBookTitle.trim();
+      if (!t) return [];
+      const a = manualBookAuthor.trim();
+      return [
+        {
+          profile,
+          title: a ? `${t} — ${a}` : t,
+          url: "",
+          type: "audiobook",
+          searchQuery: t,
+          thumbnail: "",
+          duration: "",
+          direct: isParent,
+        },
+      ];
+    }
+
+    if (type !== "audiobook") {
+      if ((source === "search" || source === "family") && selectedTrack) {
+        return [
+          {
+            profile,
+            title: selectedTrack.title,
+            url: selectedTrack.url,
+            type: selectedTrack.type || type,
+            searchQuery: query || selectedTrack.title,
+            thumbnail: selectedTrack.thumbnail || "",
+            duration: selectedTrack.duration || "",
+            direct: isParent,
+            ...explicitFlag,
+          },
+        ];
+      }
+      if (source === "url" && isYouTubeUrl(urlInput) && !urlError) {
+        return [
+          {
+            profile,
+            title: urlTitle.trim() || urlPreview?.title || "Untitled YouTube track",
+            url: urlPreview?.url || urlInput,
+            type,
+            searchQuery: urlInput,
+            thumbnail: urlPreview?.thumbnail || "",
+            duration: urlPreview?.duration || "Unknown",
+            direct: isParent,
+            ...explicitFlag,
+          },
+        ];
       }
     }
+
     if (type === "audiobook" && selectedTrack) {
-      return {
-        profile,
-        title: `${selectedTrack.title} — ${selectedTrack.author}`,
-        url: selectedTrack.url,
-        type: "audiobook",
-        searchQuery: query,
-        thumbnail: selectedTrack.thumbnail || "",
-        duration: "",
-        direct: isParent,
-      };
+      return [
+        {
+          profile,
+          title: selectedTrack.author
+            ? `${selectedTrack.title} — ${selectedTrack.author}`
+            : selectedTrack.title,
+          url: selectedTrack.url || "",
+          type: "audiobook",
+          searchQuery: query || selectedTrack.title,
+          thumbnail: selectedTrack.thumbnail || "",
+          duration: selectedTrack.duration || "",
+          direct: isParent,
+        },
+      ];
     }
-    return null;
+
+    return [];
   };
 
+  const payloads = buildPayloads();
+  const canSubmit = payloads.length > 0 && !submitting;
+
   const handleSubmit = async () => {
-    const payload = buildPayload();
-    if (!payload) return;
+    if (payloads.length === 0) return;
     setSubmitting(true);
-    try {
-      await createRequest(payload);
-      setSubmitted({ type, isParent, profile });
+    let succeeded = 0;
+    let lastError = null;
+
+    for (const payload of payloads) {
+      try {
+        await createRequest(payload);
+        succeeded += 1;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    setSubmitting(false);
+
+    if (succeeded > 0) {
+      setSubmitted({
+        type: payloads[0].type,
+        isParent,
+        profile,
+        count: succeeded,
+        title: succeeded === 1 ? payloads[0].title : `${succeeded} tracks`,
+      });
       showToast(
         isParent
-          ? type === "audiobook"
-            ? "Audiobook queued — upload the file when you're ready."
-            : type === "video"
-              ? "Added — downloading and converting for the iPod."
-              : "Added — downloading now."
-          : "Request sent — a grown-up will review it soon.",
+          ? payloads[0].type === "audiobook"
+            ? "Audiobook queued — upload the files when you're ready."
+            : succeeded > 1
+              ? `Added ${succeeded} tracks — downloading now.`
+              : payloads[0].type === "video"
+                ? "Added — downloading to the computer."
+                : "Added — downloading now."
+          : succeeded > 1
+            ? `Sent ${succeeded} requests — a grown-up will review them soon.`
+            : "Request sent — a grown-up will review it soon.",
+        "success",
+      );
+      return;
+    }
+
+    const status = lastError?.response?.status;
+    let msg = lastError?.response?.data?.error || "Couldn't send the request.";
+    if (status === 401 || status === 403)
+      msg = "Please ask a grown-up to log in again.";
+    if (status === 429) msg = "Going too fast! Wait a moment and try again.";
+    if (lastError?.response?.data?.explicit)
+      msg = "That's the explicit version — look for the clean one instead.";
+    if (lastError?.response?.data?.notClean)
+      msg = "That doesn't look like the clean version — pick the result marked Clean.";
+    showToast(msg, "error");
+  };
+
+  const handleQuickFamilyRequest = async (item) => {
+    setSubmitting(true);
+    try {
+      await createRequest({
+        profile,
+        title: item.title,
+        url: item.url,
+        type: item.type,
+        searchQuery: item.title,
+        thumbnail: item.thumbnail || "",
+        duration: item.duration || "",
+        direct: isParent,
+      });
+      setFamilyItems((prev) => prev.filter((x) => x.id !== item.id));
+      showToast(
+        isParent
+          ? `Added "${item.title}" to ${profileMeta.label}`
+          : `Requested "${item.title}" for ${profileMeta.label}!`,
         "success",
       );
     } catch (err) {
-      const status = err.response?.status;
-      let msg = err.response?.data?.error || "Couldn't send the request.";
-      if (status === 401 || status === 403)
-        msg = "Please ask a grown-up to log in again.";
-      if (status === 429) msg = "Going too fast! Wait a moment and try again.";
-      if (err.response?.data?.explicit)
-        msg = "That's the explicit version — look for the clean one instead.";
-      if (err.response?.data?.notClean)
-        msg = "That doesn't look like the clean version — pick the result marked Clean.";
-      showToast(msg, "error");
+      showToast(err?.response?.data?.error || "Couldn't send the request.", "error");
     } finally {
       setSubmitting(false);
     }
   };
 
   const resetAll = () => {
-    setStep(isParent ? 0 : 1);
     clearSelection();
     setType("music");
     setSource("search");
@@ -287,431 +500,527 @@ export default function Home() {
     return <SuccessCard submitted={submitted} onAddAnother={resetAll} />;
   }
 
-  // ── Step content ──────────────────────────────────────────────────────────
-  const currentStepId = steps[stepIdx]?.id;
-  const showBack = stepIdx > 0 && stepIdx < steps.length;
-  const isLast = stepIdx === steps.length - 1;
+  // Source tabs per content type
+  const sourceOptions =
+    type === "audiobook"
+      ? [
+          { value: "search", label: "Search books", icon: <Search className="w-4 h-4" /> },
+          { value: "manual", label: "Type a title", icon: <PenLine className="w-4 h-4" /> },
+          ...(otherProfile
+            ? [{ value: "family", label: `On ${otherProfile.shortLabel}`, icon: <Heart className="w-4 h-4" /> }]
+            : []),
+        ]
+      : [
+          { value: "search", label: "Search", icon: <Search className="w-4 h-4" /> },
+          { value: "url", label: "Paste YouTube / playlist", icon: <LinkIcon className="w-4 h-4" /> },
+          ...(otherProfile
+            ? [{ value: "family", label: `On ${otherProfile.shortLabel}`, icon: <Heart className="w-4 h-4" /> }]
+            : []),
+        ];
+
+  const familyFiltered = familyItems.filter((item) => item.type === type);
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <header className="mb-6">
+    <div className="max-w-2xl mx-auto space-y-5">
+      <header>
         <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
-          {isParent ? "New request" : "What do you want to hear?"}
+          {isParent ? "Add to library" : "What do you want to hear?"}
         </h1>
         <p className="text-sm text-[var(--text-muted)] mt-1">
           {isParent
-            ? "Add music or audiobooks to the library — direct, no approval needed."
-            : `Hi ${user.display_name || user.username}! Pick a song or book and a grown-up will review it.`}
+            ? "Add music, videos, or audiobooks directly — no approval needed."
+            : `Hi ${user.display_name || user.username}! Pick a song, audiobook, or video for ${profileMeta.definiteLabel}.`}
         </p>
       </header>
 
-      <Card padding="lg" className="overflow-hidden">
-        <Stepper steps={steps} current={stepIdx} onJump={goTo} />
+      {/* Parent device picker */}
+      {isParent && (
+        <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Target device">
+          {PROFILE_LIST.map((opt) => {
+            const active = profile === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  setProfile(opt.key);
+                  setDuplicateInfo(null);
+                  if (source === "family") loadFamilyLibrary(opt.key);
+                }}
+                className={cx(
+                  "flex items-center gap-3 p-3.5 rounded-[var(--r-lg)] border-2 text-left transition-all cursor-pointer",
+                  active
+                    ? "border-[var(--brand)] bg-[var(--brand-soft)]"
+                    : "border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border-default)]",
+                )}
+              >
+                <span className="text-2xl select-none" aria-hidden>
+                  {opt.emoji}
+                </span>
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm text-[var(--text-primary)]">
+                    {opt.label}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-1">
+                    {opt.description}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-        <div className="mt-6 min-h-[220px] flex flex-col justify-center">
-          <AnimatePresence mode="wait">
+      {/* Content type picker — always visible & tactile so kids never miss Audiobooks/Videos */}
+      <div className="grid grid-cols-3 gap-2.5" role="radiogroup" aria-label="Content type">
+        {TYPE_CARDS.map((card) => {
+          const active = type === card.value;
+          return (
+            <button
+              key={card.value}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => {
+                if (card.value === type) return;
+                setType(card.value);
+                setSource("search");
+                clearSelection();
+              }}
+              className={cx(
+                "flex flex-col items-center justify-center gap-1 p-3 sm:p-4 rounded-[var(--r-lg)] border-2 transition-all cursor-pointer text-center",
+                active
+                  ? "border-[var(--brand)] bg-[var(--brand-soft)] shadow-[var(--shadow-sm)]"
+                  : "border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border-default)]",
+              )}
+            >
+              <span className="text-2xl select-none" aria-hidden>
+                {card.emoji}
+              </span>
+              <span className="text-sm font-semibold text-[var(--text-primary)]">
+                {card.label}
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)] hidden sm:block">
+                {card.hint}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Main finder card */}
+      <Card padding="lg" className="space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <SegmentedControl
+            value={source}
+            onChange={(s) => {
+              setSource(s);
+              clearSelection();
+              if (s === "family") loadFamilyLibrary(profile);
+            }}
+            options={sourceOptions}
+            ariaLabel="Find method"
+          />
+          {isParent && type === "music" && source !== "family" && (
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={allowExplicit}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAllowExplicit(next);
+                  if (query.trim().length >= 2 && source === "search") {
+                    runSearch(query, next);
+                  }
+                }}
+                className="w-3.5 h-3.5 rounded border-[var(--border-default)] text-[var(--brand)] focus:ring-[var(--brand)]"
+              />
+              Include explicit results
+            </label>
+          )}
+        </div>
+
+        {/* Search mode */}
+        {source === "search" && (
+          <div className="space-y-3">
+            <SearchField
+              value={query}
+              onChange={handleQueryChange}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  clearTimeout(searchTimerRef.current);
+                  runSearch(query);
+                }
+              }}
+              placeholder={
+                type === "audiobook"
+                  ? "Search a book title or author (e.g. Wonder, Roald Dahl)…"
+                  : type === "video"
+                    ? "Search a music video, cartoon, or show…"
+                    : "Search a song name, artist, or both…"
+              }
+              loading={searching}
+              size="lg"
+            />
+
+            {!searchedOnce && !selectedTrack && (
+              <p className="text-xs text-[var(--text-muted)] px-1">
+                {type === "audiobook"
+                  ? "Searches Open Library & free LibriVox classics. A grown-up uploads the audio files."
+                  : type === "video"
+                    ? "Videos download to the computer (neither player plays video) — keep it short."
+                    : "Tip: type artist + song for the best clean match."}
+              </p>
+            )}
+
+            {searchedOnce &&
+              !searching &&
+              results.length === 0 &&
+              librivoxResults.length === 0 &&
+              !selectedTrack && (
+                <EmptyState
+                  icon={<Search className="w-5 h-5" />}
+                  title="Nothing matched"
+                  description={
+                    type === "audiobook"
+                      ? "Try another title or switch to “Type a title” to ask for any book."
+                      : "Try a different spelling or include the artist."
+                  }
+                  action={
+                    type === "audiobook" ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setManualBookTitle(query);
+                          setSource("manual");
+                        }}
+                      >
+                        Request “{query}” by title
+                      </Button>
+                    ) : null
+                  }
+                />
+              )}
+
+            {/* Free public-domain LibriVox audiobooks */}
+            {type === "audiobook" && librivoxResults.length > 0 && !selectedTrack && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--success)] px-1">
+                  Free public-domain audiobooks (LibriVox)
+                </p>
+                <div className="border border-[var(--success-border)] rounded-[var(--r-lg)] divide-y divide-[var(--border-subtle)] overflow-hidden max-h-52 overflow-y-auto bg-[var(--surface)]">
+                  {librivoxResults.map((b) => (
+                    <ResultRow
+                      key={b.id}
+                      item={b}
+                      type="audiobook"
+                      onSelect={() => {
+                        setSelectedTrack(b);
+                        setQuery(b.title);
+                        setResults([]);
+                        setLibrivoxResults([]);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Primary search results (YouTube or Open Library) */}
+            {results.length > 0 && !selectedTrack && (
+              <div className="space-y-1.5">
+                {type === "audiobook" && librivoxResults.length > 0 && (
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] px-1">
+                    Open Library
+                  </p>
+                )}
+                <div className="border border-[var(--border-subtle)] rounded-[var(--r-lg)] divide-y divide-[var(--border-subtle)] overflow-hidden max-h-80 overflow-y-auto bg-[var(--surface)]">
+                  {results.map((r) => (
+                    <ResultRow
+                      key={r.id}
+                      item={r}
+                      type={type}
+                      onSelect={() => {
+                        setSelectedTrack(r);
+                        setQuery(r.title);
+                        setResults([]);
+                        setLibrivoxResults([]);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedTrack && (
+              <SelectedTrackCard
+                track={selectedTrack}
+                type={type}
+                duplicateInfo={duplicateInfo}
+                profile={profile}
+                onClear={() => {
+                  setSelectedTrack(null);
+                  setDuplicateInfo(null);
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Paste YouTube URL or playlist */}
+        {source === "url" && type !== "audiobook" && (
+          <UrlPasteSection
+            urlInput={urlInput}
+            urlTitle={urlTitle}
+            urlPreview={urlPreview}
+            playlistInfo={playlistInfo}
+            playlistSelected={playlistSelected}
+            onTogglePlaylistTrack={(id) =>
+              setPlaylistSelected((prev) => {
+                const next = new Set(prev);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              })
+            }
+            onSelectAllPlaylist={() =>
+              setPlaylistSelected(new Set((playlistInfo?.tracks || []).map((t) => t.id)))
+            }
+            onClearPlaylistSelection={() => setPlaylistSelected(new Set())}
+            urlLoading={urlLoading}
+            urlError={urlError}
+            onUrlChange={handleUrlChange}
+            onUrlTitleChange={setUrlTitle}
+            onClearUrl={() => {
+              setUrlInput("");
+              setUrlTitle("");
+              setUrlPreview(null);
+              setPlaylistInfo(null);
+              setPlaylistSelected(new Set());
+              setUrlError(null);
+            }}
+          />
+        )}
+
+        {/* Free-text audiobook request */}
+        {source === "manual" && type === "audiobook" && (
+          <div className="space-y-3">
+            <p className="text-sm text-[var(--text-muted)]">
+              Can't find the exact book or edition in search? Type the title and author so a grown-up knows which book to grab.
+            </p>
+            <div>
+              <Label htmlFor="manual-book-title" required>
+                Book title
+              </Label>
+              <Input
+                id="manual-book-title"
+                size="lg"
+                value={manualBookTitle}
+                onChange={(e) => setManualBookTitle(e.target.value)}
+                placeholder="e.g. Percy Jackson: The Sea of Monsters (Book 2)"
+              />
+            </div>
+            <div>
+              <Label htmlFor="manual-book-author" hint="Optional — helps a grown-up find the right version">
+                Author
+              </Label>
+              <Input
+                id="manual-book-author"
+                value={manualBookAuthor}
+                onChange={(e) => setManualBookAuthor(e.target.value)}
+                placeholder="e.g. Rick Riordan"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Sister's picks (Family library) */}
+        {source === "family" && (
+          <div className="space-y-3">
+            <p className="text-sm text-[var(--text-muted)]">
+              Already approved on{" "}
+              <strong className="text-[var(--text-primary)]">
+                {otherProfile?.label || "the other device"}
+              </strong>{" "}
+              — tap to request it for {profileMeta.definiteLabel} too!
+            </p>
+            {familyLoading ? (
+              <div className="flex items-center justify-center py-8 text-sm text-[var(--text-muted)] gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading family library…
+              </div>
+            ) : familyFiltered.length === 0 ? (
+              <EmptyState
+                icon={<Heart className="w-5 h-5" />}
+                title={`No new ${TYPE_LABELS[type].toLowerCase()} to borrow`}
+                description={`Everything ready on ${otherProfile?.label || "the other device"} is already on ${profileMeta.definiteLabel}.`}
+              />
+            ) : (
+              <div className="border border-[var(--border-subtle)] rounded-[var(--r-lg)] divide-y divide-[var(--border-subtle)] max-h-96 overflow-y-auto">
+                {familyFiltered.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-3 p-3 bg-[var(--surface)] hover:bg-[var(--surface-2)] transition-colors"
+                  >
+                    {item.thumbnail ? (
+                      <img
+                        src={thumbUrl(item.thumbnail)}
+                        alt=""
+                        className="w-11 h-11 rounded object-cover flex-shrink-0 bg-[var(--surface-2)]"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded bg-[var(--surface-2)] flex items-center justify-center text-[var(--text-muted)] flex-shrink-0">
+                        {item.type === "audiobook" ? (
+                          <Book className="w-4 h-4" />
+                        ) : item.type === "video" ? (
+                          <Film className="w-4 h-4" />
+                        ) : (
+                          <Music className="w-4 h-4" />
+                        )}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-[var(--text-primary)] truncate">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        {otherProfile?.emoji} On {otherProfile?.label}
+                        {item.duration && item.duration !== "Unknown" ? ` · ${item.duration}` : ""}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={submitting}
+                      onClick={() => handleQuickFamilyRequest(item)}
+                      iconLeft={<Sparkles className="w-3.5 h-3.5" />}
+                    >
+                      {isParent ? "Add" : "Ask for it"}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Inline confirmation & submit bar when ready */}
+        <AnimatePresence>
+          {source !== "family" && payloads.length > 0 && (
             <motion.div
-              key={currentStepId}
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.18 }}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              className="pt-4 border-t border-[var(--border-subtle)] space-y-3"
             >
-              {currentStepId === "device" && (
-                <DeviceStep
-                  value={profile}
-                  onChange={(p) => {
-                    setProfile(p);
-                    // Video only exists for the iPod — switching back to the
-                    // Yoto silently downgrades the pick to music.
-                    if (p === "yoto" && type === "video") setType("music");
-                  }}
-                />
-              )}
-              {currentStepId === "type" && (
-                <TypeStep
-                  value={type}
-                  profile={profile}
-                  onChange={(t) => {
-                    setType(t);
-                    clearSelection();
-                  }}
-                />
-              )}
-              {currentStepId === "source" && (
-                <SourceStep
-                  type={type}
-                  source={source}
-                  onSourceChange={(s) => {
-                    setSource(s);
-                    clearSelection();
-                  }}
-                  query={query}
-                  results={results}
-                  searching={searching}
-                  searchedOnce={searchedOnce}
-                  profile={profile}
-                  selectedTrack={selectedTrack}
-                  duplicateInfo={duplicateInfo}
-                  onSearch={handleSearch}
-                  onSelectTrack={(r) => {
-                    setSelectedTrack(r);
-                    setQuery(r.title);
-                    setResults([]);
-                  }}
-                  urlInput={urlInput}
-                  urlTitle={urlTitle}
-                  urlPreview={urlPreview}
-                  urlLoading={urlLoading}
-                  urlError={urlError}
-                  onUrlChange={handleUrlChange}
-                  onUrlTitleChange={setUrlTitle}
-                  onClearUrl={() => {
-                    setUrlInput("");
-                    setUrlTitle("");
-                    setUrlPreview(null);
-                    setUrlError(null);
-                  }}
-                />
-              )}
-              {currentStepId === "confirm" && (
-                <ConfirmStep
-                  profile={profile}
-                  type={type}
-                  source={source}
-                  selectedTrack={selectedTrack}
-                  urlInput={urlInput}
-                  urlTitle={urlTitle}
-                  urlPreview={urlPreview}
-                  duplicateInfo={duplicateInfo}
-                  isParent={isParent}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </div>
+              <div className="text-xs text-[var(--text-secondary)] p-3 bg-[var(--info-soft)] border border-[var(--info-border)] rounded-[var(--r-md)] space-y-1">
+                <p className="font-semibold text-[var(--text-primary)]">What happens next:</p>
+                {!isParent && (
+                  <p>• A grown-up reviews your request (they see the title before approving).</p>
+                )}
+                {type === "audiobook" ? (
+                  <p>• A grown-up uploads the audiobook files, then it shows up ready to download in <strong>{isParent ? "Dashboard → Needs upload" : "My requests"}</strong>.</p>
+                ) : (
+                  <p>
+                    • {isParent ? "Starts downloading right away." : "Once approved, it downloads automatically."}{" "}
+                    Find it under <strong>{isParent ? "Dashboard → Library" : "My requests"}</strong> when ready.
+                  </p>
+                )}
+              </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between mt-6 pt-4 border-t border-[var(--border-subtle)]">
-          {showBack ? (
-            <Button
-              variant="ghost"
-              onClick={back}
-              iconLeft={<ChevronLeft className="w-4 h-4" />}
-            >
-              Back
-            </Button>
-          ) : (
-            <span />
+              <div className="flex items-center justify-end gap-3">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  loading={submitting}
+                  disabled={!canSubmit}
+                  onClick={handleSubmit}
+                  iconLeft={<Sparkles className="w-4 h-4" />}
+                >
+                  {payloads.length > 1
+                    ? isParent
+                      ? `Add ${payloads.length} tracks to ${profileMeta.label}`
+                      : `Send ${payloads.length} requests`
+                    : isParent
+                      ? type === "audiobook"
+                        ? "Add to upload list"
+                        : `Add to ${profileMeta.label}`
+                      : "Send request"}
+                </Button>
+              </div>
+            </motion.div>
           )}
-          {isLast ? (
-            <Button
-              variant="primary"
-              size="lg"
-              loading={submitting}
-              disabled={!buildPayload()}
-              onClick={handleSubmit}
-              iconLeft={<Sparkles className="w-4 h-4" />}
-            >
-              {isParent
-                ? type === "audiobook"
-                  ? "Add to queue"
-                  : `Add to ${profile === "yoto" ? "Yoto" : "iPod"}`
-                : "Send request"}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="lg"
-              disabled={!canAdvance()}
-              onClick={next}
-              iconRight={<ChevronRight className="w-4 h-4" />}
-            >
-              Continue
-            </Button>
-          )}
-        </div>
+        </AnimatePresence>
       </Card>
     </div>
   );
 }
 
-/* ─── Step: Device ──────────────────────────────────────────────────────── */
-function DeviceStep({ value, onChange }) {
+/* ─── Search result row ─────────────────────────────────────────────────── */
+function ResultRow({ item, type, onSelect }) {
   return (
-    <div className="space-y-3">
-      <div>
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-          Which device is this for?
-        </h2>
-        <p className="text-sm text-[var(--text-muted)] mt-1">
-          The track is delivered to that device's library.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {PROFILE_OPTIONS.map((opt) => {
-          const active = value === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => onChange(opt.value)}
-              className={cx(
-                "flex items-center gap-3 p-4 rounded-[var(--r-lg)] border-2 text-left transition-all",
-                active
-                  ? "border-[var(--brand)] bg-[var(--brand-soft)]"
-                  : "border-[var(--border-subtle)] bg-[var(--surface)] hover:border-[var(--border-default)]",
-              )}
-            >
-              <span className="text-3xl">{opt.icon}</span>
-              <div className="min-w-0">
-                <p className="font-semibold text-[var(--text-primary)]">{opt.label}</p>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                  {opt.value === "yoto"
-                    ? "Auto-uploaded to your Yoto card library"
-                    : "Downloaded as MP3 for iPod sync"}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/* ─── Step: Type ─────────────────────────────────────────────────────────── */
-function TypeStep({ value, onChange, profile }) {
-  // The Yoto is audio-only, so Video only exists once an iPod is the target.
-  const options = TYPE_OPTIONS.filter(
-    (o) => o.value !== "video" || profile === "ipod",
-  );
-  return (
-    <div className="space-y-3">
-      <div>
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-          What kind of content?
-        </h2>
-        <p className="text-sm text-[var(--text-muted)] mt-1">
-          {profile === "ipod"
-            ? "Music and videos download automatically. Audiobooks need a manual upload."
-            : "Music downloads automatically. Audiobooks need a manual upload."}
-        </p>
-      </div>
-      <SegmentedControl
-        size="lg"
-        fullWidth
-        value={value}
-        onChange={onChange}
-        options={options}
-      />
-      {value === "audiobook" && (
-        <p className="text-xs text-[var(--text-muted)] flex items-start gap-1.5 mt-2">
-          <Book className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-          You'll source the audiobook file yourself, then upload it to the
-          device. JamJar keeps it on the to-do list.
-        </p>
-      )}
-      {value === "video" && (
-        <p className="text-xs text-[var(--text-muted)] flex items-start gap-1.5 mt-2">
-          <Film className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-          Downloaded then converted for the iPod (Rockbox MPEG) — takes a little
-          longer than a song.
-        </p>
-      )}
-    </div>
-  );
-}
-
-/* ─── Step: Source ──────────────────────────────────────────────────────── */
-// Per-device duplicate wording — the downloader reuses the file when the same
-// track already exists on this device, so "again" doesn't cost a download.
-function duplicateMessage(dup, profile) {
-  if (!dup) return null;
-  const here = profile === "yoto" ? "the Yoto" : "the iPod";
-  const there = profile === "yoto" ? "the iPod" : "the Yoto";
-  const parts = [];
-  if (dup.sameProfile > 0) parts.push(`already in ${here} library`);
-  if (dup.otherProfile > 0) parts.push(`already on ${there}`);
-  if (dup.inFlight > 0 && dup.sameProfile === 0)
-    parts.push(`already on its way to ${here}`);
-  if (parts.length === 0) return null;
-  return `This track is ${parts.join(" and ")}.`;
-}
-
-function SourceStep(props) {
-  const {
-    type,
-    source,
-    onSourceChange,
-    query,
-    results,
-    searching,
-    searchedOnce,
-    selectedTrack,
-    duplicateInfo,
-    profile,
-    onSearch,
-    onSelectTrack,
-    urlInput,
-    urlTitle,
-    urlPreview,
-    urlLoading,
-    urlError,
-    onUrlChange,
-    onUrlTitleChange,
-    onClearUrl,
-  } = props;
-
-  return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-          {type === "audiobook"
-            ? "Search for an audiobook"
-            : type === "video"
-              ? "Find a video"
-              : "Find a track"}
-        </h2>
-        <p className="text-sm text-[var(--text-muted)] mt-1">
-          {type === "audiobook"
-            ? "Searches Open Library — used to identify the book a grown-up will source for you."
-            : "Search YouTube or paste a link if you already have the exact video."}
-        </p>
-      </div>
-
-      {/* YouTube sub-mode — search or paste link (music and video share it) */}
-      {type !== "audiobook" && (
-        <SegmentedControl
-          value={source}
-          onChange={onSourceChange}
-          options={SOURCE_OPTIONS}
-          ariaLabel="Search method"
+    <button
+      type="button"
+      onClick={onSelect}
+      className="w-full flex items-start gap-3 p-3 text-left hover:bg-[var(--surface-2)] transition-colors cursor-pointer"
+    >
+      {item.thumbnail ? (
+        <img
+          src={thumbUrl(item.thumbnail)}
+          alt=""
+          className={cx(
+            "rounded object-cover bg-[var(--surface-2)] flex-shrink-0",
+            type === "audiobook" ? "w-10 h-14" : "w-12 h-12",
+          )}
         />
-      )}
-
-      {type === "audiobook" || source === "search" ? (
-        <div className="space-y-3">
-          <SearchField
-            value={query}
-            onChange={onSearch}
-            placeholder={
-              type === "audiobook"
-                ? "e.g. Charlotte's Web, Roald Dahl…"
-                : type === "video"
-                  ? "Try a music video, cartoon, or show name"
-                  : "Try a song name, artist, or both"
-            }
-            loading={searching}
-            size="lg"
-          />
-
-          {/* States */}
-          {!searchedOnce && !selectedTrack && (
-            <p className="text-xs text-[var(--text-muted)] px-1">
-              {type === "audiobook"
-                ? "Pulls from openlibrary.org · grown-ups upload the file later."
-                : type === "video"
-                  ? "Videos get converted for the iPod after download — keep it short."
-                  : query.length === 0
-                    ? "Tip: include artist + song for the best match."
-                    : "Keep typing…"}
-            </p>
+      ) : (
+        <div
+          className={cx(
+            "rounded bg-[var(--surface-2)] flex items-center justify-center text-[var(--text-muted)] flex-shrink-0",
+            type === "audiobook" ? "w-10 h-14" : "w-12 h-12",
           )}
-
-          {searchedOnce && !searching && results.length === 0 && !selectedTrack && (
-            <EmptyState
-              icon={<Search className="w-5 h-5" />}
-              title="Nothing matched"
-              description={
-                type === "audiobook"
-                  ? "Try a different title or author."
-                  : "Try a different spelling or include the artist."
-              }
-            />
-          )}
-
-          {results.length > 0 && (
-            <div className="border border-[var(--border-subtle)] rounded-[var(--r-lg)] divide-y divide-[var(--border-subtle)] overflow-hidden max-h-80 overflow-y-auto bg-[var(--surface)]">
-              {results.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => onSelectTrack(r)}
-                  className="w-full flex items-start gap-3 p-3 text-left hover:bg-[var(--surface-2)] transition-colors"
-                >
-                  {r.thumbnail ? (
-                    <img
-                      src={thumbUrl(r.thumbnail)}
-                      alt=""
-                      className={cx(
-                        "rounded object-cover bg-[var(--surface-2)] flex-shrink-0",
-                        type === "audiobook" ? "w-10 h-14" : "w-12 h-12",
-                      )}
-                    />
-                  ) : (
-                    <div
-                      className={cx(
-                        "rounded bg-[var(--surface-2)] flex items-center justify-center text-[var(--text-muted)] flex-shrink-0",
-                        type === "audiobook" ? "w-10 h-14" : "w-12 h-12",
-                      )}
-                    >
-                      {type === "audiobook" ? (
-                        <Book className="w-4 h-4" />
-                      ) : type === "video" ? (
-                        <Film className="w-4 h-4" />
-                      ) : (
-                        <Music className="w-4 h-4" />
-                      )}
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-[var(--text-primary)] truncate">
-                      {r.title}
-                    </p>
-                    {r.isCleanLabelled && (
-                      <Badge tone="success" size="xs" className="mt-1">
-                        Clean
-                      </Badge>
-                    )}
-                    <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                      {type === "audiobook"
-                        ? `${r.author}${r.year ? ` · ${r.year}` : ""}`
-                        : r.duration || "—"}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {selectedTrack && (
-            <SelectedTrackCard
-              track={selectedTrack}
-              type={type}
-              duplicateInfo={duplicateInfo}
-              profile={profile}
-            />
+        >
+          {type === "audiobook" ? (
+            <Book className="w-4 h-4" />
+          ) : type === "video" ? (
+            <Film className="w-4 h-4" />
+          ) : (
+            <Music className="w-4 h-4" />
           )}
         </div>
-      ) : (
-        <UrlPasteSection
-          urlInput={urlInput}
-          urlTitle={urlTitle}
-          urlPreview={urlPreview}
-          urlLoading={urlLoading}
-          urlError={urlError}
-          onUrlChange={onUrlChange}
-          onUrlTitleChange={onUrlTitleChange}
-          onClearUrl={onClearUrl}
-        />
       )}
-    </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-[var(--text-primary)] truncate">
+          {item.title}
+        </p>
+        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+          {item.isCleanLabelled && (
+            <Badge tone="success" size="xs">
+              Clean
+            </Badge>
+          )}
+          {item.source === "librivox" && (
+            <Badge tone="success" size="xs">
+              Free · LibriVox
+            </Badge>
+          )}
+          <span className="text-xs text-[var(--text-muted)] truncate">
+            {type === "audiobook"
+              ? `${item.author}${item.year ? ` · ${item.year}` : ""}${item.duration ? ` · ${item.duration}` : ""}`
+              : item.duration || "—"}
+          </span>
+        </div>
+      </div>
+    </button>
   );
 }
 
-function SelectedTrackCard({ track, type, duplicateInfo, profile }) {
+/* ─── Selected track preview ────────────────────────────────────────────── */
+function SelectedTrackCard({ track, type, duplicateInfo, profile, onClear }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-3 p-3 bg-[var(--brand-soft)] border border-[var(--brand-soft-strong)] rounded-[var(--r-lg)]">
@@ -733,15 +1042,33 @@ function SelectedTrackCard({ track, type, duplicateInfo, profile }) {
             {track.title}
           </p>
           <p className="text-xs text-[var(--text-secondary)] truncate">
-            {type === "audiobook" ? `by ${track.author}` : track.duration || "—"}
+            {type === "audiobook"
+              ? `by ${track.author}${track.duration ? ` · ${track.duration}` : ""}`
+              : track.duration || "—"}
           </p>
-          {track.isCleanLabelled && (
-            <Badge tone="success" size="xs" className="mt-1">
-              Clean
-            </Badge>
-          )}
+          <div className="flex items-center gap-1.5 mt-1">
+            {track.isCleanLabelled && (
+              <Badge tone="success" size="xs">
+                Clean
+              </Badge>
+            )}
+            {track.source === "librivox" && (
+              <Badge tone="success" size="xs">
+                Free · LibriVox
+              </Badge>
+            )}
+          </div>
         </div>
-        <CheckCircle className="w-5 h-5 text-[var(--brand)] flex-shrink-0" />
+        <div className="flex items-center gap-1 flex-shrink-0">
+          <CheckCircle className="w-5 h-5 text-[var(--brand)]" />
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1.5 py-1"
+          >
+            Change
+          </button>
+        </div>
       </div>
       {duplicateMessage(duplicateInfo, profile) && (
         <div className="flex items-start gap-2 p-3 bg-[var(--warning-soft)] border border-[var(--warning-border)] rounded-[var(--r-md)]">
@@ -759,10 +1086,16 @@ function SelectedTrackCard({ track, type, duplicateInfo, profile }) {
   );
 }
 
+/* ─── URL & Playlist paste section ──────────────────────────────────────── */
 function UrlPasteSection({
   urlInput,
   urlTitle,
   urlPreview,
+  playlistInfo,
+  playlistSelected,
+  onTogglePlaylistTrack,
+  onSelectAllPlaylist,
+  onClearPlaylistSelection,
   urlLoading,
   urlError,
   onUrlChange,
@@ -772,7 +1105,10 @@ function UrlPasteSection({
   return (
     <div className="space-y-3">
       <div>
-        <Label htmlFor="yt-url" hint="Works for any YouTube video. Playlists pull the first track only.">
+        <Label
+          htmlFor="yt-url"
+          hint="Paste any YouTube video or playlist link."
+        >
           YouTube URL
         </Label>
         <div className="relative">
@@ -782,7 +1118,7 @@ function UrlPasteSection({
             size="lg"
             value={urlInput}
             onChange={(e) => onUrlChange(e.target.value)}
-            placeholder="https://youtube.com/watch?v=…"
+            placeholder="https://youtube.com/watch?v=… or playlist?list=…"
             className="pl-10 pr-10"
           />
           {urlLoading && (
@@ -807,8 +1143,86 @@ function UrlPasteSection({
         )}
       </div>
 
+      {/* Playlist track picker */}
+      {playlistInfo && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <ListMusic className="w-4 h-4 text-[var(--brand)]" />
+              <span className="text-sm font-semibold text-[var(--text-primary)]">
+                {playlistInfo.title}
+              </span>
+              <Badge tone="brand" size="xs">
+                {playlistSelected.size} of {playlistInfo.tracks.length} selected
+              </Badge>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={onSelectAllPlaylist}
+                className="text-[var(--brand)] hover:underline"
+              >
+                Select all
+              </button>
+              <span className="text-[var(--border-default)]">·</span>
+              <button
+                type="button"
+                onClick={onClearPlaylistSelection}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div className="border border-[var(--border-subtle)] rounded-[var(--r-lg)] divide-y divide-[var(--border-subtle)] max-h-72 overflow-y-auto bg-[var(--surface)]">
+            {playlistInfo.tracks.map((t) => {
+              const checked = playlistSelected.has(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onTogglePlaylistTrack(t.id)}
+                  className={cx(
+                    "w-full flex items-center gap-3 p-2.5 text-left transition-colors cursor-pointer",
+                    checked ? "bg-[var(--brand-soft)]/50" : "hover:bg-[var(--surface-2)]",
+                  )}
+                >
+                  <span
+                    className={cx(
+                      "w-5 h-5 rounded flex items-center justify-center flex-shrink-0 border transition-colors",
+                      checked
+                        ? "bg-[var(--brand)] border-[var(--brand)] text-[var(--brand-on)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface)]",
+                    )}
+                  >
+                    {checked && <Check className="w-3.5 h-3.5" />}
+                  </span>
+                  {t.thumbnail && (
+                    <img
+                      src={thumbUrl(t.thumbnail)}
+                      alt=""
+                      className="w-10 h-10 rounded object-cover flex-shrink-0 bg-[var(--surface-2)]"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[var(--text-primary)] truncate">
+                      {t.title}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {t.duration || "—"}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Single video preview */}
       <AnimatePresence>
-        {isYouTubeUrl(urlInput) && !urlError && (
+        {!playlistInfo && isYouTubeUrl(urlInput) && !urlError && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -843,7 +1257,7 @@ function UrlPasteSection({
                 size="lg"
                 value={urlTitle}
                 onChange={(e) => onUrlTitleChange(e.target.value)}
-                placeholder="e.g. Artist — Song name"
+                placeholder="e.g. Artist - Song name"
               />
             </div>
           </motion.div>
@@ -853,146 +1267,20 @@ function UrlPasteSection({
   );
 }
 
-/* ─── Step: Confirm ──────────────────────────────────────────────────────── */
-function ConfirmStep({
-  profile,
-  type,
-  source,
-  selectedTrack,
-  urlInput,
-  urlTitle,
-  urlPreview,
-  duplicateInfo,
-  isParent,
-}) {
-  const title =
-    type === "audiobook" && selectedTrack
-      ? `${selectedTrack.title} — ${selectedTrack.author}`
-      : source === "search" && selectedTrack
-        ? selectedTrack.title
-        : urlTitle.trim() || urlPreview?.title || "Untitled YouTube track";
-
-  const thumbnail =
-    selectedTrack?.thumbnail || urlPreview?.thumbnail || null;
-
-  return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-          Ready to send?
-        </h2>
-        <p className="text-sm text-[var(--text-muted)] mt-1">
-          {isParent
-            ? "Parent submissions are auto-approved."
-            : "A grown-up will review this and approve or reject it."}
-        </p>
-      </div>
-
-      <div className="flex items-start gap-3 p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
-        {thumbnail ? (
-          <img
-            src={thumbUrl(thumbnail)}
-            alt=""
-            className={cx(
-              "rounded object-cover bg-[var(--surface-2)] flex-shrink-0",
-              type === "audiobook" ? "w-12 h-16" : "w-16 h-16",
-            )}
-          />
-        ) : (
-          <div
-            className={cx(
-              "rounded bg-[var(--surface)] flex items-center justify-center text-[var(--text-muted)] flex-shrink-0",
-              type === "audiobook" ? "w-12 h-16" : "w-16 h-16",
-            )}
-          >
-            {type === "audiobook" ? (
-              <Book className="w-5 h-5" />
-            ) : (
-              <Music className="w-5 h-5" />
-            )}
-          </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-[var(--text-primary)] leading-snug">
-            {title}
-          </p>
-          <div className="flex items-center flex-wrap gap-1.5 mt-2">
-            <Badge tone={profile === "yoto" ? "yoto" : "ipod"} size="xs">
-              {profile === "yoto" ? "📻 Yoto" : "🎧 iPod"}
-            </Badge>
-            <Badge
-              tone={type === "audiobook" ? "info" : type === "video" ? "brand" : "neutral"}
-              size="xs"
-            >
-              {TYPE_LABELS[type] || "Music"}
-            </Badge>
-            {selectedTrack?.duration && selectedTrack.duration !== "Unknown" && (
-              <Badge tone="neutral" size="xs">
-                {selectedTrack.duration}
-              </Badge>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* What happens next */}
-      <div className="text-sm text-[var(--text-secondary)] space-y-2 p-3 bg-[var(--info-soft)] border border-[var(--info-border)] rounded-[var(--r-md)]">
-        <p className="font-medium text-[var(--text-primary)]">What happens next:</p>
-        <ul className="space-y-1 text-[var(--text-secondary)]">
-          {!isParent && (
-            <li>• A grown-up will review your request.</li>
-          )}
-          {type === "audiobook" ? (
-            <>
-              <li>• It joins the <strong>Needs upload</strong> list on the dashboard.</li>
-              <li>• A grown-up sources the file and uploads it to the device.</li>
-            </>
-          ) : (
-            <>
-              <li>• {isParent ? "It starts downloading immediately." : "Once approved, it starts downloading."}</li>
-              {type === "video" && (
-                <li>• Then it converts to iPod video format — longer than a song.</li>
-              )}
-              <li>• You'll see it under <strong>Library → Ready</strong> when it's done.</li>
-            </>
-          )}
-        </ul>
-      </div>
-
-      {!isParent && (
-        <div className="flex items-start gap-2 p-3 bg-[var(--warning-soft)] border border-[var(--warning-border)] rounded-[var(--r-md)]">
-          <AlertTriangle className="w-4 h-4 text-[var(--warning)] flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-[var(--text-secondary)]">
-            <span className="font-medium text-[var(--text-primary)]">Grown-up check:</span>{" "}
-            only ask for things your grown-ups would say yes to — they see every
-            request (and its title) before approving it.
-          </p>
-        </div>
-      )}
-
-      {duplicateMessage(duplicateInfo, profile) && (
-        <div className="flex items-start gap-2 p-3 bg-[var(--warning-soft)] border border-[var(--warning-border)] rounded-[var(--r-md)]">
-          <AlertTriangle className="w-4 h-4 text-[var(--warning)] flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-[var(--text-secondary)]">
-            <span className="font-medium text-[var(--text-primary)]">Heads up:</span>{" "}
-            {duplicateMessage(duplicateInfo, profile)}
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ─── Success ────────────────────────────────────────────────────────────── */
+/* ─── Success card ──────────────────────────────────────────────────────── */
 function SuccessCard({ submitted, onAddAnother }) {
-  const { type, isParent, profile } = submitted;
+  const { type, isParent, profile, count = 1 } = submitted;
+  const meta = getProfileMeta(profile);
   return (
     <motion.div
       initial={{ scale: 0.95, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
-      className="max-w-md mx-auto mt-12"
+      className="max-w-md mx-auto mt-10"
     >
-      <Card padding="lg" className="relative border-[var(--success-border)] bg-[var(--success-soft)] text-center overflow-visible">
+      <Card
+        padding="lg"
+        className="relative border-[var(--success-border)] bg-[var(--success-soft)] text-center overflow-visible"
+      >
         <ConfettiBurst />
         <div className="w-14 h-14 rounded-full bg-[var(--success-solid)] text-white flex items-center justify-center mx-auto mb-4">
           <CheckCircle className="w-7 h-7" />
@@ -1001,19 +1289,31 @@ function SuccessCard({ submitted, onAddAnother }) {
           {isParent
             ? type === "audiobook"
               ? "Added to the upload list"
-              : `Sent to ${profile === "yoto" ? "Yoto" : "iPod"}`
-            : "Request sent!"}
+              : count > 1
+                ? `Sent ${count} tracks to ${meta.label}`
+                : `Sent to ${meta.label}`
+            : count > 1
+              ? `Sent ${count} requests!`
+              : "Request sent!"}
         </h2>
         <p className="text-sm text-[var(--text-secondary)] mt-2 max-w-xs mx-auto">
           {isParent
             ? type === "audiobook"
-              ? "Open Dashboard → Needs upload to finish the audiobook flow."
+              ? "Open Dashboard → Needs upload to attach the audiobook files."
               : "Track the download in Dashboard → Library."
-            : "A grown-up will review it soon. You'll see it on your requests page."}
+            : "A grown-up will review it soon. Check My requests to grab it once it's ready."}
         </p>
-        <div className="flex items-center justify-center gap-2 mt-5">
+        <div className="flex items-center justify-center gap-2 flex-wrap mt-5">
           <Button variant="primary" onClick={onAddAnother}>
             Add another
+          </Button>
+          <Button
+            as={RouterLink}
+            to="/dashboard"
+            variant="secondary"
+            iconRight={<ArrowRight className="w-4 h-4" />}
+          >
+            {isParent ? "Open Dashboard" : "My requests"}
           </Button>
         </div>
       </Card>

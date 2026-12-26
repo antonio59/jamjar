@@ -35,7 +35,7 @@ db.exec(`
     username TEXT UNIQUE NOT NULL,
     pin TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('parent', 'child')),
-    profile TEXT CHECK(profile IN ('yoto', 'ipod')),
+    profile TEXT CHECK(profile IN ('yoto', 'dap')),
     display_name TEXT,
     avatar_emoji TEXT DEFAULT '👤',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -44,7 +44,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS requests (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
-    profile TEXT NOT NULL CHECK(profile IN ('yoto', 'ipod')),
+    profile TEXT NOT NULL CHECK(profile IN ('yoto', 'dap')),
     title TEXT NOT NULL,
     url TEXT,
     type TEXT NOT NULL CHECK(type IN ('music', 'audiobook', 'video')),
@@ -59,6 +59,7 @@ db.exec(`
     file_path TEXT,
     file_size_bytes INTEGER,
     files TEXT,
+    synced_at DATETIME,
     error_message TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -80,6 +81,12 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     expires_at DATETIME NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
   CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status);
@@ -173,7 +180,7 @@ const migrations = [
           CREATE TABLE requests_new (
             id TEXT PRIMARY KEY,
             user_id TEXT NOT NULL,
-            profile TEXT NOT NULL CHECK(profile IN ('yoto', 'ipod')),
+            profile TEXT NOT NULL CHECK(profile IN ('yoto', 'dap')),
             title TEXT NOT NULL,
             url TEXT,
             type TEXT NOT NULL CHECK(type IN ('music', 'audiobook', 'video')),
@@ -217,6 +224,123 @@ const migrations = [
       try {
         db.exec('ALTER TABLE requests ADD COLUMN files TEXT');
       } catch {} // Column may already exist on retry
+    },
+  },
+  {
+    version: 8,
+    up() {
+      // Izzy's device changed from an iPod to a HiBy R1 — profile key
+      // 'ipod' becomes 'dap'. SQLite can't edit a CHECK constraint, so both
+      // constrained tables are rebuilt in place, translating the profile
+      // value and stored download paths as they copy.
+      const constraintHasIpod = (table) => {
+        const row = db
+          .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
+          .get(table);
+        return !!row && row.sql.includes("'ipod'");
+      };
+      // Columns are read from the existing table so this survives any past
+      // schema drift; profile and path columns get translated on the fly.
+      const copyFrom = (table) => {
+        const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        const select = cols
+          .map((c) => {
+            if (c === 'profile') return "CASE WHEN profile = 'ipod' THEN 'dap' ELSE profile END AS profile";
+            if (c === 'file_path' || c === 'files') return `REPLACE(${c}, '/api/downloads/ipod/', '/api/downloads/dap/') AS ${c}`;
+            return c;
+          })
+          .join(', ');
+        return { cols: cols.join(', '), select };
+      };
+
+      // Dropping a table that's the target of foreign keys requires FK
+      // enforcement off for the duration — the pragma only applies outside
+      // a transaction, so it brackets the whole rebuild.
+      const rebuildNeeded =
+        constraintHasIpod('users') || constraintHasIpod('requests');
+      if (rebuildNeeded) db.pragma('foreign_keys = OFF');
+      try {
+        db.transaction(() => {
+        if (constraintHasIpod('users')) {
+          const { cols, select } = copyFrom('users');
+          db.exec(`
+            CREATE TABLE users_new (
+              id TEXT PRIMARY KEY,
+              username TEXT UNIQUE NOT NULL,
+              pin TEXT NOT NULL,
+              role TEXT NOT NULL CHECK(role IN ('parent', 'child')),
+              profile TEXT CHECK(profile IN ('yoto', 'dap')),
+              display_name TEXT,
+              avatar_emoji TEXT DEFAULT '👤',
+              created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+              credentials_changed_at INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO users_new (${cols}) SELECT ${select} FROM users;
+            DROP TABLE users;
+            ALTER TABLE users_new RENAME TO users;
+          `);
+        }
+        if (constraintHasIpod('requests')) {
+          const { cols, select } = copyFrom('requests');
+          db.exec(`
+            CREATE TABLE requests_new (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL,
+              profile TEXT NOT NULL CHECK(profile IN ('yoto', 'dap')),
+              title TEXT NOT NULL,
+              url TEXT,
+              type TEXT NOT NULL CHECK(type IN ('music', 'audiobook', 'video')),
+              status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'downloading', 'completed', 'failed')),
+              search_query TEXT NOT NULL,
+              thumbnail TEXT,
+              duration TEXT,
+              approved_by TEXT,
+              approved_at DATETIME,
+              rejected_reason TEXT,
+              downloaded_at DATETIME,
+              file_path TEXT,
+              file_size_bytes INTEGER,
+              error_message TEXT,
+              created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+              updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+              artist TEXT,
+              track_key TEXT,
+              files TEXT,
+              FOREIGN KEY (user_id) REFERENCES users(id),
+              FOREIGN KEY (approved_by) REFERENCES users(id)
+            );
+            INSERT INTO requests_new (${cols}) SELECT ${select} FROM requests;
+            DROP TABLE requests;
+            ALTER TABLE requests_new RENAME TO requests;
+            CREATE INDEX idx_requests_status ON requests(status);
+            CREATE INDEX idx_requests_profile ON requests(profile);
+            CREATE INDEX idx_requests_created ON requests(created_at);
+            CREATE INDEX idx_requests_title ON requests(title);
+            CREATE INDEX idx_requests_artist ON requests(artist);
+            CREATE INDEX idx_requests_track_key ON requests(track_key);
+          `);
+        }
+        })();
+      } finally {
+        if (rebuildNeeded) db.pragma('foreign_keys = ON');
+      }
+    },
+  },
+  {
+    version: 9,
+    up() {
+      // Track when a kid/parent marked a completed item as synced onto their
+      // device, and store family-level settings (e.g. notification webhook).
+      try {
+        db.exec('ALTER TABLE requests ADD COLUMN synced_at DATETIME');
+      } catch {} // Column may already exist on fresh databases
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
     },
   },
 ];
@@ -333,7 +457,12 @@ function parseRequestRow(row) {
 }
 
 export function getRequestById(id) {
-  const stmt = db.prepare('SELECT * FROM requests WHERE id = ?');
+  const stmt = db.prepare(`
+    SELECT r.*, u.display_name AS requester_name, u.avatar_emoji AS requester_avatar
+    FROM requests r
+    LEFT JOIN users u ON r.user_id = u.id
+    WHERE r.id = ?
+  `);
   return parseRequestRow(stmt.get(id));
 }
 
@@ -350,24 +479,87 @@ const DUPLICATE_COUNT_SQL = `
 // a track with the same identity has been successfully completed
 export function getAllRequests() {
   return db.prepare(`
-    SELECT r.*, ${DUPLICATE_COUNT_SQL} AS download_count
+    SELECT r.*, u.display_name AS requester_name, u.avatar_emoji AS requester_avatar,
+           ${DUPLICATE_COUNT_SQL} AS download_count
     FROM requests r
+    LEFT JOIN users u ON r.user_id = u.id
     ORDER BY r.created_at DESC
   `).all().map(parseRequestRow);
 }
 
 export function getPendingRequests() {
-  const stmt = db.prepare("SELECT * FROM requests WHERE status = 'pending' ORDER BY created_at DESC");
+  const stmt = db.prepare(`
+    SELECT r.*, u.display_name AS requester_name, u.avatar_emoji AS requester_avatar
+    FROM requests r
+    LEFT JOIN users u ON r.user_id = u.id
+    WHERE r.status = 'pending'
+    ORDER BY r.created_at DESC
+  `);
   return stmt.all().map(parseRequestRow);
+}
+
+export function getPendingCount() {
+  return db.prepare("SELECT COUNT(*) AS count FROM requests WHERE status = 'pending'").get().count;
 }
 
 export function getRequestsByProfile(profile) {
   return db.prepare(`
-    SELECT r.*, ${DUPLICATE_COUNT_SQL} AS download_count
+    SELECT r.*, u.display_name AS requester_name, u.avatar_emoji AS requester_avatar,
+           ${DUPLICATE_COUNT_SQL} AS download_count
     FROM requests r
+    LEFT JOIN users u ON r.user_id = u.id
     WHERE r.profile = ?
     ORDER BY r.created_at DESC
   `).all(profile).map(parseRequestRow);
+}
+
+// Completed tracks on the other device profile that aren't already completed or
+// in-flight on the caller's profile — powers "Sister's picks" discovery.
+export function getFamilyLibrary(targetProfile) {
+  const rows = db.prepare(`
+    SELECT r.*, u.display_name AS requester_name, u.avatar_emoji AS requester_avatar
+    FROM requests r
+    LEFT JOIN users u ON r.user_id = u.id
+    WHERE r.status = 'completed'
+      AND r.profile <> ?
+    ORDER BY COALESCE(r.downloaded_at, r.created_at) DESC
+  `).all(targetProfile).map(parseRequestRow);
+
+  // Exclude tracks already present or in-flight on targetProfile
+  const existingKeys = new Set(
+    db.prepare(`
+      SELECT track_key, type FROM requests
+      WHERE profile = ? AND status IN ('pending', 'approved', 'downloading', 'completed')
+    `).all(targetProfile).map((r) => `${r.type}:${r.track_key || ''}`),
+  );
+
+  const seen = new Set();
+  const out = [];
+  for (const r of rows) {
+    const k = `${r.type}:${r.track_key || r.title.toLowerCase()}`;
+    if (existingKeys.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    out.push(r);
+  }
+  return out;
+}
+
+export function renameRequest(requestId, title, artist = null) {
+  db.prepare(
+    `UPDATE requests SET title = ?, artist = ?, track_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+  ).run(title, artist, trackKey(title), requestId);
+  const request = getRequestById(requestId);
+  if (request) publishRequestChange({ type: 'updated', request });
+  return request;
+}
+
+export function setRequestSynced(requestId, synced) {
+  db.prepare(
+    `UPDATE requests SET synced_at = CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+  ).run(synced ? 1 : 0, requestId);
+  const request = getRequestById(requestId);
+  if (request) publishRequestChange({ type: 'updated', request });
+  return request;
 }
 
 // Per-device duplicate picture for a track key: completed copies on each
@@ -522,7 +714,7 @@ export function getAnalytics() {
   const failedCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE status = 'failed'").get().count;
 
   const yotoCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE profile = 'yoto'").get().count;
-  const ipodCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE profile = 'ipod'").get().count;
+  const dapCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE profile = 'dap'").get().count;
 
   const musicCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE type = 'music'").get().count;
   const audiobookCount = db.prepare("SELECT COUNT(*) as count FROM requests WHERE type = 'audiobook'").get().count;
@@ -599,7 +791,7 @@ export function getAnalytics() {
     completedThisWeek,
     completedLastWeek,
     avgCompletionSeconds,
-    byProfile: { yoto: yotoCount, ipod: ipodCount },
+    byProfile: { yoto: yotoCount, dap: dapCount },
     byType: { music: musicCount, audiobook: audiobookCount, video: videoCount },
     requestsByDay,
     topArtists,
@@ -655,6 +847,28 @@ export function deleteSession(sessionId) {
 // Purge expired sessions (call periodically)
 export function purgeExpiredSessions() {
   db.prepare("DELETE FROM sessions WHERE expires_at <= datetime('now')").run();
+}
+
+// App settings (key-value store for family config such as webhook URL)
+export function getSetting(key) {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
+  return row ? row.value : null;
+}
+
+export function setSetting(key, value) {
+  if (value === null || value === undefined || value === '') {
+    db.prepare('DELETE FROM app_settings WHERE key = ?').run(key);
+    return;
+  }
+  db.prepare(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+  ).run(key, String(value));
+}
+
+export function getAllSettings() {
+  const rows = db.prepare('SELECT key, value FROM app_settings').all();
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
 }
 
 export default db;

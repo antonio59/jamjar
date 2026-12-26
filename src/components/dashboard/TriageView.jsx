@@ -10,6 +10,7 @@ export default function TriageView({
   userRole,
   onApprove,
   onReject,
+  onRename,
   onDelete,
   onShowUploadGuide,
 }) {
@@ -122,6 +123,7 @@ export default function TriageView({
               onToggleSelect={toggleSelect}
               onApprove={onApprove}
               onReject={onReject}
+              onRename={onRename}
               onDelete={onDelete}
               onShowUploadGuide={onShowUploadGuide}
             />

@@ -15,8 +15,8 @@ const tones = {
     "bg-[var(--info-soft)] text-[var(--info)] border-[var(--info-border)]",
   yoto:
     "bg-[var(--yoto-soft)] text-[var(--yoto)] border-[var(--yoto-soft)]",
-  ipod:
-    "bg-[var(--ipod-soft)] text-[var(--ipod)] border-[var(--ipod-soft)]",
+  dap:
+    "bg-[var(--dap-soft)] text-[var(--dap)] border-[var(--dap-soft)]",
 };
 
 export default function Badge({

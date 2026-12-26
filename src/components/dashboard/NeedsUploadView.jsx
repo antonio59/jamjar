@@ -6,6 +6,7 @@ export default function NeedsUploadView({
   audiobooks,
   userRole,
   onMarkUploaded,
+  onRename,
   onDelete,
   onShowUploadGuide,
 }) {
@@ -43,6 +44,7 @@ export default function NeedsUploadView({
             request={r}
             userRole={userRole}
             onMarkUploaded={onMarkUploaded}
+            onRename={onRename}
             onDelete={onDelete}
             onShowUploadGuide={onShowUploadGuide}
           />

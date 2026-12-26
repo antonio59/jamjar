@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
 import {
   BookOpen,
@@ -21,6 +22,8 @@ import {
   Download,
 } from "lucide-react";
 import { Link as RouterLink } from "react-router-dom";
+import useStore from "../store/useStore";
+import { getProfileMeta } from "../config/profiles";
 import { Card, SectionHeader, Button, Badge, cx } from "../components/ui";
 
 function StepList({ items, accent = "var(--brand)" }) {
@@ -81,32 +84,111 @@ function Callout({ icon: Icon = AlertCircle, tone = "info", children }) {
 }
 
 export default function Tutorial() {
+  const user = useStore((s) => s.user);
+  const isChild = user?.role === "child";
+  const childProfile = isChild ? user?.profile : null;
+  const [showAllGuides, setShowAllGuides] = useState(false);
+
+  const showYoto = !childProfile || childProfile === "yoto" || showAllGuides;
+  const showDap = !childProfile || childProfile === "dap" || showAllGuides;
+  const profileMeta = getProfileMeta(user?.profile, user?.role);
+
+  const yotoGuide = (
+    <Card padding="md" className="border-[var(--warning-border)]">
+      <SectionHeader
+        title="Yoto Player upload guide"
+        description="How to get finished songs & audiobooks onto your Yoto card."
+        action={<Badge tone="warning" size="sm"><Radio className="w-3 h-3" /> Yoto</Badge>}
+      />
+      <StepList
+        items={[
+          { title: "Wait for the download", desc: "Music downloads automatically once a grown-up approves." },
+          { title: "Preview the file", desc: "Use the Preview button in My requests to make sure the track is right." },
+          { title: "Download the MP3 (or Grab all new .zip)", desc: "Tap Download on a track, or tap “Grab all new (.zip)” to download all your newest songs in one click." },
+          { title: "Open Yoto Studio or the app", desc: "my.yotoplay.com (computer) or the Yoto app (phone/tablet)." },
+          { title: "Add audio to a blank card", desc: "Make Your Own → Add Audio → upload the MP3s → Save." },
+          { title: "Mark as On Yoto", desc: "Tap “Mark on Yoto” in JamJar so you always know which songs are already on a card." },
+        ]}
+        accent="var(--warning)"
+      />
+
+      <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
+          <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">📱 Yoto app</p>
+          <p className="text-xs text-[var(--text-muted)] leading-snug">
+            Open the app → Make Your Own → choose your blank card → Add Audio → pick the MP3 → Save.
+          </p>
+        </div>
+        <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
+          <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">💻 Yoto website</p>
+          <p className="text-xs text-[var(--text-muted)] leading-snug">
+            Plug the player into your computer via USB, then visit{" "}
+            <a
+              href="https://uk.yotoplay.com/make-your-own"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[var(--brand)] hover:underline inline-flex items-center gap-0.5"
+            >
+              yotoplay.com/make-your-own <ExternalLink className="w-3 h-3" />
+            </a>
+            {" "}and follow the same flow.
+          </p>
+        </div>
+      </div>
+
+      <Callout tone="warning">
+        <strong>Plug in first.</strong> The website method needs the Yoto Player connected via USB before you visit the site.
+      </Callout>
+
+      <div className="mt-5">
+        <div className="flex items-center gap-2 mb-2 text-[var(--text-muted)]">
+          <Tag className="w-3.5 h-3.5" />
+          <p className="text-xs font-semibold uppercase tracking-wide">Naming tips</p>
+        </div>
+        <p className="text-sm text-[var(--text-secondary)] leading-snug">
+          In the Yoto app, tap any card → <strong>Edit</strong> to change its name, description, and image. A name like{" "}
+          <em>"Bedtime — 5 Songs"</em> tells you exactly what's on the card without playing it.
+        </p>
+      </div>
+    </Card>
+  );
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Header */}
-      <header>
+      <header className="flex items-start justify-between gap-4 flex-wrap">
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
-            How JamJar works
+            {isChild ? `How to use JamJar & ${profileMeta.label}` : "How JamJar works"}
           </h1>
           <p className="text-sm text-[var(--text-muted)] mt-1 max-w-xl">
-            Request songs, videos and audiobooks for your Yoto card or iPod. Here's the
-            end-to-end flow plus device-specific guides.
+            {isChild
+              ? `Everything you need to ask for songs & audiobooks and copy them to ${profileMeta.definiteLabel}.`
+              : "Request songs, videos and audiobooks for Yoto or Izzy's DAP. Here's the end-to-end flow plus device-specific guides."}
           </p>
         </motion.div>
+        {isChild && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setShowAllGuides((v) => !v)}
+          >
+            {showAllGuides ? "Show only my device" : "Show all guides"}
+          </Button>
+        )}
       </header>
 
       {/* Quick start */}
       <Card padding="md">
         <SectionHeader
           title="Quick start"
-          description="Three steps that work for every request type."
+          description="Three steps that work for every request."
         />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {[
-            { icon: Sparkles, title: "1. Request", body: "Pick a device (parents), choose music, video or audiobook, find your content." },
-            { icon: ListMusic, title: "2. Review", body: "Parents approve or reject from the Triage tab on the dashboard." },
-            { icon: Upload, title: "3. Enjoy", body: "Music and videos auto-download; audiobooks need a manual upload to the device." },
+            { icon: Sparkles, title: "1. Request", body: "Pick Music, Audiobook, or Video — search, paste a YouTube link/playlist, or browse what's already in the family library." },
+            { icon: ListMusic, title: "2. Review", body: isChild ? "A grown-up approves your request (and uploads audiobook files)." : "Parents approve or reject from the Triage tab on the dashboard." },
+            { icon: Upload, title: "3. Enjoy", body: "Tap Download (or “Grab all new .zip”) from My requests, copy to your player, and mark it On device!" },
           ].map((s) => (
             <div key={s.title} className="flex flex-col items-start gap-2 p-3 bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
               <s.icon className="w-5 h-5 text-[var(--brand)]" />
@@ -122,11 +204,14 @@ export default function Tutorial() {
         </div>
       </Card>
 
+      {/* Personalized device guide right at the top for kids */}
+      {childProfile === "yoto" && yotoGuide}
+
       {/* Music */}
       <Card padding="md">
         <SectionHeader
           title="Requesting music"
-          description="Two ways to find a track — search or paste."
+          description="Three ways to find a track — search, paste a link/playlist, or borrow from your sister."
           action={<Badge tone="brand" size="sm"><Music className="w-3 h-3" /> Auto-downloads</Badge>}
         />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -137,38 +222,36 @@ export default function Tutorial() {
             </div>
             <StepList
               items={[
-                "Open Request and choose Music",
-                'Keep the "Search" mode selected',
-                "Type artist + song for the best match",
+                "Open Request and tap Music",
+                "Type artist + song for the best clean match",
                 "Tap the result you want",
-                "Continue, review, send",
+                "Tap Send request",
               ]}
             />
           </div>
           <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
             <div className="flex items-center gap-2 mb-3 text-[var(--brand)]">
               <LinkIcon className="w-4 h-4" />
-              <h3 className="font-semibold text-sm">Option 2 — Paste YouTube link</h3>
+              <h3 className="font-semibold text-sm">Option 2 — Paste YouTube link or playlist</h3>
             </div>
             <p className="text-xs text-[var(--text-muted)] mb-2">
-              Use when search misses the exact version you want.
+              Use when search misses the exact version — or paste a playlist to pick multiple songs at once.
             </p>
             <StepList
               items={[
-                "Find the video on YouTube and copy the URL",
-                'In Request, switch to "Paste YouTube link"',
-                "Paste — JamJar will preview the video",
-                "Edit the title so the library entry is clean",
-                "Continue, review, send",
+                "Copy a YouTube video or playlist link",
+                'In Request, switch to "Paste YouTube / playlist"',
+                "Pick the songs you want (or tidy the title)",
+                "Tap Send request",
               ]}
             />
           </div>
         </div>
 
         <Callout tone="info" icon={Film}>
-          <strong>Videos work the same way.</strong> Pick the iPod on step 1 and a Video
-          option appears next to Music — same search-or-paste flow. JamJar downloads
-          it and converts it for the iPod, so it takes a little longer than a song.
+          <strong>Videos work the same way.</strong> Tap Video — same
+          search-or-paste flow. Neither player can play video, so JamJar downloads
+          it straight to the computer, ready to watch. It takes a little longer than a song.
         </Callout>
       </Card>
 
@@ -176,115 +259,62 @@ export default function Tutorial() {
       <Card padding="md">
         <SectionHeader
           title="Requesting audiobooks"
-          description="Audiobooks are sourced and uploaded by a parent — JamJar tracks them so nothing slips through."
+          description="Audiobooks are sourced and uploaded by a grown-up — JamJar tracks them so nothing slips through."
           action={<Badge tone="info" size="sm"><BookOpen className="w-3 h-3" /> Manual upload</Badge>}
         />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={cx("grid grid-cols-1 gap-4", !isChild && "md:grid-cols-2")}>
           <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
             <h3 className="font-semibold text-sm text-[var(--text-primary)] mb-3">For kids</h3>
             <StepList
               items={[
-                { title: "Choose Audiobook", desc: "On the Request page, second step." },
-                { title: "Search a title or author", desc: "Powered by Open Library — pick the closest match." },
-                { title: "Send the request", desc: "It lands in a grown-up's queue." },
+                { title: "Tap Audiobook", desc: "At the top of the Request page." },
+                { title: "Search a title or author", desc: "Searches Open Library and free LibriVox classics — or tap “Type a title” for any book." },
+                { title: "Send the request", desc: "Once a grown-up uploads the chapters, tap “Download all (.zip)” in My requests." },
               ]}
               accent="var(--info)"
             />
           </div>
-          <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
-            <h3 className="font-semibold text-sm text-[var(--text-primary)] mb-3">For parents</h3>
-            <StepList
-              items={[
-                { title: "Approve in Triage", desc: "Acknowledges the request — no auto-download." },
-                { title: "Open Needs Upload tab", desc: "Use the “How to upload” drawer for step-by-step." },
-                { title: "Source the audiobook", desc: "Audible, Librivox, library rip — your choice." },
-                { title: "Mark uploaded", desc: "Removes it from the upload list once done." },
-              ]}
-              accent="var(--info)"
-            />
-          </div>
+          {!isChild && (
+            <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
+              <h3 className="font-semibold text-sm text-[var(--text-primary)] mb-3">For parents</h3>
+              <StepList
+                items={[
+                  { title: "Approve in Triage", desc: "Acknowledges the request — no auto-download." },
+                  { title: "Open Needs Upload tab", desc: "Drop chapter MP3/M4B files straight onto the card." },
+                  { title: "Source the audiobook", desc: "Audible, LibriVox (linked directly for classics), or library rip." },
+                  { title: "Done automatically", desc: "Uploading completes the request and generates a ready-to-unzip bundle with cover.jpg." },
+                ]}
+                accent="var(--info)"
+              />
+            </div>
+          )}
         </div>
       </Card>
 
-      {/* Yoto */}
-      <Card padding="md" className="border-[var(--warning-border)]">
-        <SectionHeader
-          title="Yoto Player upload guide"
-          description="How to get a finished MP3 onto your Yoto card."
-          action={<Badge tone="warning" size="sm"><Radio className="w-3 h-3" /> Yoto</Badge>}
-        />
-        <StepList
-          items={[
-            { title: "Wait for the download", desc: "Music downloads automatically once a parent approves." },
-            { title: "Preview the file", desc: "Use the Preview button in the dashboard to make sure the track is right." },
-            { title: "Download the MP3", desc: "Tap Download in the row — saves to your computer." },
-            { title: "Open Yoto Studio or the app", desc: "my.yotoplay.com (computer) or the Yoto app (phone/tablet)." },
-            { title: "Add audio to a blank card", desc: "Make Your Own → Add Audio → upload the MP3 → Save." },
-            { title: "Insert the card", desc: "Put it in the player and it plays straight away." },
-          ]}
-          accent="var(--warning)"
-        />
+      {/* Yoto (default position for parents or when showing all) */}
+      {showYoto && childProfile !== "yoto" && yotoGuide}
 
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
-            <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">📱 Yoto app</p>
-            <p className="text-xs text-[var(--text-muted)] leading-snug">
-              Open the app → Make Your Own → choose your blank card → Add Audio → pick the MP3 → Save.
-            </p>
-          </div>
-          <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
-            <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">💻 Yoto website</p>
-            <p className="text-xs text-[var(--text-muted)] leading-snug">
-              Plug the player into your computer via USB, then visit{" "}
-              <a
-                href="https://uk.yotoplay.com/make-your-own"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[var(--brand)] hover:underline inline-flex items-center gap-0.5"
-              >
-                yotoplay.com/make-your-own <ExternalLink className="w-3 h-3" />
-              </a>
-              {" "}and follow the same flow.
-            </p>
-          </div>
-        </div>
-
-        <Callout tone="warning">
-          <strong>Plug in first.</strong> The website method needs the Yoto Player connected via USB before you visit the site.
-        </Callout>
-
-        <div className="mt-5">
-          <div className="flex items-center gap-2 mb-2 text-[var(--text-muted)]">
-            <Tag className="w-3.5 h-3.5" />
-            <p className="text-xs font-semibold uppercase tracking-wide">Naming tips</p>
-          </div>
-          <p className="text-sm text-[var(--text-secondary)] leading-snug">
-            In the Yoto app, tap any card → <strong>Edit</strong> to change its name, description, and image. A name like{" "}
-            <em>"Bedtime — 5 Songs"</em> tells you exactly what's on the card without playing it.
-          </p>
-        </div>
-      </Card>
-
-      {/* iPod — Izzy's iPod runs Rockbox (updated 26 Sep 2026) */}
+      {/* DAP — Izzy's HiBy R1 runs Rockbox dual-boot */}
+      {showDap && (
       <Card padding="md" className="border-[var(--info-border)]">
         <SectionHeader
-          title="iPod guide (Rockbox)"
-          description="Izzy's iPod now runs Rockbox instead of the old Apple software. Here's how to use it and add your own songs, videos and audiobooks."
-          action={<Badge tone="info" size="sm"><Headphones className="w-3 h-3" /> iPod</Badge>}
+          title="DAP guide (Rockbox)"
+          description="Izzy's DAP is a HiBy R1 running Rockbox — a touchscreen music player, like a smarter iPod. Here's how to use it and add your own songs and audiobooks."
+          action={<Badge tone="info" size="sm"><Headphones className="w-3 h-3" /> Izzy's DAP</Badge>}
         />
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
             <div className="flex items-center gap-2 mb-3 text-[var(--info)]">
               <Power className="w-4 h-4" />
-              <h3 className="font-semibold text-sm">On, off and the Hold switch</h3>
+              <h3 className="font-semibold text-sm">On, off and the lock</h3>
             </div>
             <StepList
               items={[
-                { title: "Turn on", desc: "Press any button (Select, the middle one, is easiest). It goes straight back to whatever you were listening to." },
-                { title: "Turn off", desc: "Hold Play/Pause for a few seconds. First the music stops. Keep holding and the screen turns off." },
+                { title: "Turn on", desc: "Hold the Power button (the round one on the right edge) for a second. It goes straight back to whatever you were listening to." },
+                { title: "Sleep / wake", desc: "A quick press of Power locks the screen; press again to wake it. Music keeps playing while it sleeps." },
+                { title: "Turn off", desc: "Hold Power for a few seconds until the shutdown screen appears." },
                 { title: "Auto-off", desc: "If it's paused or stopped for 10 minutes, it turns itself off to save battery." },
-                { title: "Hold switch", desc: "Slide Hold on (you'll see orange) to lock the buttons in your pocket. If nothing happens when you press things, check Hold first!" },
               ]}
               accent="var(--info)"
             />
@@ -292,15 +322,14 @@ export default function Tutorial() {
           <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
             <div className="flex items-center gap-2 mb-3 text-[var(--info)]">
               <Headphones className="w-4 h-4" />
-              <h3 className="font-semibold text-sm">The click wheel</h3>
+              <h3 className="font-semibold text-sm">Touchscreen and buttons</h3>
             </div>
             <StepList
               items={[
-                { title: "Wheel = move", desc: "Slide your finger round to move up and down lists. On the Now Playing screen, the wheel changes the volume." },
-                { title: "Select (middle) = choose", desc: "Opens a folder or plays a song. Hold Select for an extra options menu." },
-                { title: "Menu = back", desc: "Takes you back to the main menu. ◀◀ goes back just one step." },
-                { title: "Play/Pause", desc: "Pauses and plays. In a list, a quick press jumps back to Now Playing." },
-                { title: "▶▶ and ◀◀", desc: "On Now Playing: next / previous track. Hold them to fast-forward or rewind." },
+                { title: "Swipe = move", desc: "Drag your finger up or down to move through lists — it glides like a phone. Tap anything to open or play it." },
+                { title: "Vol+ / Vol−", desc: "The two buttons below Power change the volume — they work even with the screen asleep in your pocket." },
+                { title: "Long-press = extra options", desc: "Hold your finger on a song for its options menu (add to playlist, bookmark, delete)." },
+                { title: "Play/Pause button", desc: "The middle hardware button pauses and plays. ◀◀ and ▶▶ skip tracks; hold them to rewind or fast-forward." },
               ]}
               accent="var(--info)"
             />
@@ -319,7 +348,7 @@ export default function Tutorial() {
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
               <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">▶️ Now Playing / Resume Playback</p>
               <p className="text-xs text-[var(--text-muted)] leading-snug">
-                Top of the main menu. Takes you back to the song or book that's on. After turning the iPod on it carries on from where you stopped
+                Top of the main menu. Takes you back to the song or book that's on. After turning the DAP on it carries on from where you stopped
                 (the very first time it may say "Nothing to resume" — that's fine).
               </p>
             </div>
@@ -334,8 +363,8 @@ export default function Tutorial() {
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
               <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">🎶 Playlists</p>
               <p className="text-xs text-[var(--text-muted)] leading-snug">
-                <strong>Playlists</strong> → pick one (Pop for Kids, Hits For Kids of All Ages, Classical for Kids, Soca for Kids, Latin for Kids, K-Pop for Kids and more) → Select, and it plays the
-                whole playlist in order. Want to mix it up? Hold Menu on Now Playing for the Quick Screen: ◀◀ side = Shuffle, ▶▶ side = Repeat.
+                <strong>Playlists</strong> → pick one (Pop for Kids, Hits For Kids of All Ages, Classical for Kids, Soca for Kids, Latin for Kids, K-Pop for Kids and more) → tap, and it plays the
+                whole playlist in order. Want to mix it up? Long-press the middle button on Now Playing for the Quick Screen: ◀◀ side = Shuffle, ▶▶ side = Repeat.
               </p>
             </div>
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
@@ -344,38 +373,38 @@ export default function Tutorial() {
                 The easiest way to find things. <strong>Songs</strong> = every song A to Z (no audiobooks) — pick one and it carries on down the list.{" "}
                 <strong>Artists</strong> → pick an artist → <strong>[All tracks]</strong> at the top plays all their songs, or pick one album.{" "}
                 <strong>Audiobooks</strong> = just the books → pick a book → pick Part 1. There's also Albums, Genres, Recently Added,
-                Search (spell a name with the wheel) and More... for the rest. If it ever says "Database is not ready", choose <strong>Initialize Now</strong> and wait a few minutes.
+                Search (type a name on the keyboard that pops up) and More... for the rest. If it ever says "Database is not ready", choose <strong>Initialize Now</strong> and wait a few minutes.
               </p>
             </div>
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
               <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">📁 Files</p>
               <p className="text-xs text-[var(--text-muted)] leading-snug">
-                The folders on the iPod — music, audiobooks, videos and playlists (no pictures or documents).{" "}
+                The folders on the DAP — music, audiobooks and playlists (no pictures or documents).{" "}
                 <strong>Files → Audiobooks</strong> → pick a book → select the first part. <strong>Files → Music</strong> → Artist → Album → pick a song.{" "}
-                <strong>Files → Videos</strong> → pick a film to watch it. Songs play the rest of the folder after them.
+                Songs play the rest of the folder after them.
                 (Database → Songs or Artists is usually quicker for music.)
               </p>
             </div>
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
               <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">🖼️ PictureFlow (album covers)</p>
               <p className="text-xs text-[var(--text-muted)] leading-snug">
-                <strong>Shortcuts → PictureFlow</strong> (or Plugins → Demos → PictureFlow). <strong>Turn the wheel</strong> to flip through the covers,{" "}
-                <strong>Select</strong> opens the album's songs, <strong>Select</strong> again plays. Menu leaves. Set up the Database first; the very first
+                <strong>Shortcuts → PictureFlow</strong> (or Plugins → Demos → PictureFlow). <strong>Swipe</strong> to flip through the covers,{" "}
+                <strong>tap</strong> to open an album's songs, <strong>tap</strong> a song to play. Power leaves. Set up the Database first; the very first
                 time it takes a minute or two to collect the covers.
               </p>
             </div>
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
               <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">🎮 Games</p>
               <p className="text-xs text-[var(--text-muted)] leading-snug">
-                <strong>Plugins → Games</strong>: Brickmania, Jewels, Rockblox (like Tetris) and Sudoku. Press Menu to pause or get out.
+                <strong>Plugins → Games</strong>: Brickmania, Jewels, Rockblox (like Tetris) and Sudoku. Press Power to pause or get out.
                 Your music keeps playing while you play.
               </p>
             </div>
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
-              <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">🔋 Battery and the new look</p>
+              <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">🔋 Battery</p>
               <p className="text-xs text-[var(--text-muted)] leading-snug">
-                The iPod has a clean white look with big letters and the album cover on Now Playing. The number in the{" "}
-                <strong>top right corner</strong> is the battery (%) — charge it when it gets below about 20%.
+                The number in the <strong>top right corner</strong> is the battery (%) — charge it when it gets below about 20%.
+                The album cover shows on Now Playing for most songs.
               </p>
             </div>
           </div>
@@ -384,21 +413,13 @@ export default function Tutorial() {
         <div className="mt-5 p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
           <div className="flex items-center gap-2 mb-3 text-[var(--info)]">
             <Film className="w-4 h-4" />
-            <h3 className="font-semibold text-sm">Watching films & videos</h3>
+            <h3 className="font-semibold text-sm">What about videos?</h3>
           </div>
-          <StepList
-            items={[
-              { title: "Find a film", desc: "Files → Videos → pick one → Select. Videos don't appear in Database — Files is the place." },
-              { title: "Start menu", desc: "It asks where to begin: Play from beginning, or Resume at where you stopped. Pick one and it plays." },
-              { title: "While watching", desc: "Wheel = volume. Play/Pause = pause. Menu opens the film menu — Resume playback carries on, Quit mpegplayer stops." },
-              { title: "It remembers your place", desc: "Stop a film halfway and next time it offers to carry on from the same spot — just like audiobooks." },
-            ]}
-            accent="var(--info)"
-          />
-          <Callout tone="info">
-            Only <strong>.mpg</strong> videos work — the iPod can't play .mp4 or plain YouTube files. Anything
-            downloaded through JamJar is already converted, so it's ready to copy over.
-          </Callout>
+          <p className="text-sm text-[var(--text-muted)] leading-snug">
+            The DAP is audio-only — it can't play films or YouTube videos. Videos requested through JamJar
+            download to the computer instead, where you watch them normally. Copying a video file onto the
+            player won't hurt anything; it just won't play.
+          </p>
         </div>
 
         <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -410,9 +431,9 @@ export default function Tutorial() {
             <StepList
               items={[
                 { title: "Find a book", desc: "Database → Audiobooks → pick the book → select the first part (or Shortcuts → Audiobooks)." },
-                { title: "It remembers your place", desc: "When you stop a book, the iPod saves a bookmark by itself. Open the same book again and it jumps back to your spot." },
+                { title: "It remembers your place", desc: "When you stop a book, the DAP saves a bookmark by itself. Open the same book again and it jumps back to your spot." },
                 { title: "Recent Bookmarks", desc: "Recent Bookmarks in the main menu (just under Files) lists the books you've been listening to — pick one to carry on." },
-                { title: "Save one yourself", desc: "On Now Playing, hold Select → Bookmarks → Create Bookmark." },
+                { title: "Save one yourself", desc: "On Now Playing, long-press the middle button → Bookmarks → Create Bookmark." },
               ]}
               accent="var(--info)"
             />
@@ -424,10 +445,10 @@ export default function Tutorial() {
             </div>
             <StepList
               items={[
-                { title: "Volume", desc: "Turn the wheel on the Now Playing screen. It has a safe maximum, so it can't go ear-splittingly loud." },
-                { title: "Charging", desc: "Plug the iPod cable into a USB wall plug or your laptop. A full charge takes a few hours." },
-                { title: "Laptop = USB screen", desc: "Plugged into a computer, the iPod shows a USB picture and becomes a drive, so it can't play. To charge and keep listening, hold Menu while you plug it in." },
-                { title: "Headphones out = pause", desc: "Pull the headphones out and it pauses by itself." },
+                { title: "Volume", desc: "Use the Vol+ / Vol− buttons — they work even with the screen off. It has a safe maximum, so it can't go ear-splittingly loud." },
+                { title: "Charging", desc: "Plug the USB-C cable into a USB wall plug or your laptop. A full charge takes a few hours." },
+                { title: "Laptop = USB drive", desc: "Plugged into a computer it becomes a USB drive for copying files, so you can't listen while it's docked — unplug to keep listening." },
+                { title: "Bluetooth", desc: "Wireless headphones pair in Settings → Bluetooth — handy since there's no headphone cable to snag." },
               ]}
               accent="var(--info)"
             />
@@ -437,29 +458,28 @@ export default function Tutorial() {
         <div className="mt-5 p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
           <div className="flex items-center gap-2 mb-3 text-[var(--info)]">
             <Laptop className="w-4 h-4" />
-            <h3 className="font-semibold text-sm">Adding songs, videos & audiobooks (Windows laptop)</h3>
+            <h3 className="font-semibold text-sm">Adding songs & audiobooks (Windows laptop)</h3>
           </div>
           <StepList
             items={[
-              { title: "Download from JamJar first", desc: "On the dashboard, find the finished item and tap Download. It lands in your Downloads folder — .mp3 for songs, .mpg for videos." },
-              { title: "Plug it in", desc: "The iPod shows a USB picture. Open File Explorer (the yellow folder on the taskbar) → This PC, and you'll see a drive called IZZY. It's just like a USB stick — no iTunes needed." },
-              { title: "Songs → Music\\Artist\\Album", desc: "Open Music, then the artist's folder (make a new folder if it's not there), then the album folder. Drag the .mp3 or .m4a files in." },
-              { title: "Books → Audiobooks\\Author - Title", desc: "Make a new folder in Audiobooks named like \"R. J. Palacio - Wonder\" and drag all the parts in. Numbered file names keep them in order." },
-              { title: "Films → Videos\\", desc: "Make a Videos folder next to Music and Audiobooks if there isn't one, and drag the .mpg files in. To watch: Files → Videos → pick it." },
-              { title: "Add the cover", desc: "Save the cover picture into the same folder as a song or book and call it cover.jpg — it shows up on Now Playing and in PictureFlow." },
-              { title: "Eject before unplugging", desc: "In File Explorer, right-click IZZY → Eject (or use the Safely Remove Hardware icon by the clock) and wait for the \"safe to remove\" message. Then unplug." },
-              { title: "Database updates itself", desc: "New stuff is in Files straight away — including videos. Songs, Artists and Audiobooks in Database catch up by themselves the next time the iPod starts. In a hurry? Settings → General Settings → Database → Update Now." },
+              { title: "Download from JamJar first", desc: "In My requests, tap “Grab all new (.zip)” (or Download on one item). The ZIP already organizes Music & Audiobooks folders and includes cover.jpg!" },
+              { title: "Plug it in", desc: "Connect the DAP with its USB-C cable. Open File Explorer (the yellow folder on the taskbar) → This PC, and you'll see it appear as a USB drive. It's just like a USB stick — no iTunes needed." },
+              { title: "Songs → Music\\Artist", desc: "Unzip the download and copy the Music folder straight onto the DAP (or drag individual .mp3 files into Music\\Artist)." },
+              { title: "Books → Audiobooks\\Author - Title", desc: "Copy the book folder from the ZIP straight into Audiobooks — numbered file names keep chapters in order and cover.jpg comes included." },
+              { title: "Mark as On DAP", desc: "Tap “Mark on DAP” in JamJar so you never copy the same song twice." },
+              { title: "Eject before unplugging", desc: "In File Explorer, right-click the drive → Eject (or use the Safely Remove Hardware icon by the clock) and wait for the \"safe to remove\" message. Then unplug." },
+              { title: "Database updates itself", desc: "New stuff is in Files straight away. Songs, Artists and Audiobooks in Database catch up by themselves the next time the DAP starts. In a hurry? Settings → General Settings → Database → Update Now." },
             ]}
             accent="var(--info)"
           />
           <Callout tone="info" icon={Download}>
-            If Windows pops up <strong>"Do you want to scan and fix IZZY?"</strong>, choose{" "}
-            <strong>Continue without scanning</strong> — nothing is broken, Windows is just fussy about the iPod's disk format.
+            If Windows pops up <strong>"Do you want to scan and fix"</strong> on the drive, choose{" "}
+            <strong>Continue without scanning</strong> — nothing is broken, Windows is just fussy about the SD card's format.
           </Callout>
           <Callout tone="warning">
-            <strong>Leave these alone:</strong> don't delete, rename or move the <strong>.rockbox</strong> folder or the hidden{" "}
-            <strong>iPod_Control</strong> folder. They're what make the iPod work. And <strong>don't install or use iTunes</strong>{" "}
-            (or the Apple Devices app) for this iPod — it would try to "restore" or sync it and wipe your music.
+            <strong>Leave the .rockbox folder alone:</strong> don't delete, rename or move it — it's what makes
+            Rockbox work. And never say yes if Windows offers to <strong>format</strong> the drive — that would
+            wipe everything on it.
           </Callout>
 
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -467,17 +487,17 @@ export default function Tutorial() {
               <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">🔌 Always eject before unplugging</p>
               <p className="text-xs text-[var(--text-muted)] leading-snug">
                 Even when the copy bar is gone, Windows can still be writing in the background. Right-click{" "}
-                <strong>IZZY → Eject</strong> in File Explorer (or the USB icon by the clock → Eject) and wait for the{" "}
+                <strong>the drive → Eject</strong> in File Explorer (or the USB icon by the clock → Eject) and wait for the{" "}
                 "safe to remove" message <em>every single time</em>. Yanking it early can corrupt the song you just copied —
-                or make the whole drive unreadable and the iPod act weird until it's repaired.
+                or make the whole drive unreadable and the DAP act weird until it's repaired.
               </p>
             </div>
             <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
               <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">👯 No doubles</p>
               <p className="text-xs text-[var(--text-muted)] leading-snug">
-                JamJar stops you <em>requesting</em> the same thing twice, but on the iPod you're the dedupe. If Windows asks{" "}
+                JamJar stops you <em>requesting</em> the same thing twice, but on the drive you're the dedupe. If Windows asks{" "}
                 <strong>"Replace or Skip?"</strong> the file's already there — pick <strong>Skip</strong> (or Replace only if
-                the first copy was cut short). Check first: open the folder on IZZY before dragging. A stray{" "}
+                the first copy was cut short). Check first: open the folder before dragging. A stray{" "}
                 <strong>Song (1).mp3</strong> shows twice in Database and eats space — delete it in File Explorer.
               </p>
             </div>
@@ -488,31 +508,33 @@ export default function Tutorial() {
           <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
             <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">🧊 If it freezes</p>
             <p className="text-xs text-[var(--text-muted)] leading-snug">
-              Slide Hold on and off again. Then press and hold <strong>Menu + Select</strong> together until the screen goes blank
-              and it restarts (about 6–10 seconds). It comes back into Rockbox — your music and bookmarks are safe.
+              Hold the <strong>Power button</strong> for about 10 seconds until the screen goes blank — that's a forced
+              power-off. Press Power again to restart; it comes back into Rockbox and your music and bookmarks are safe.
             </p>
           </div>
           <div className="p-4 border border-[var(--border-subtle)] rounded-[var(--r-lg)] bg-[var(--surface-2)]">
-            <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">🍎 Apple mode (you shouldn't need it)</p>
+            <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">📱 Stock HiBy mode (dual-boot)</p>
             <p className="text-xs text-[var(--text-muted)] leading-snug">
-              The old Apple software is still there as a backup. Turn the iPod off, turn it on, then straight away slide{" "}
-              <strong>Hold on</strong> — the Apple logo stays and the old menus appear. It only has the songs Uncle Antonio loaded,
-              not the ones you add yourself, and the old software is what made songs skip. To get back to Rockbox, slide Hold off and hold
-              Menu + Select until it restarts.
+              The original HiBy software is still there for grown-up stuff like Wi-Fi and AirPlay. To reach it:
+              power off, then power on and press a <strong>volume button</strong> at the boot menu to pick{" "}
+              <strong>"Hiby Player"</strong>. Rebooting normally always comes back to Rockbox.
             </p>
           </div>
         </div>
 
         <Callout tone="warning">
-          <strong>Never click "Restore"</strong> (or "Update") in iTunes, Finder or the Apple Devices app. It wipes everything —
-          Rockbox, songs, audiobooks, the lot. If something's not right, ask Uncle Antonio first.
+          <strong>Never format or "restore" the drive</strong> — that wipes everything: Rockbox, songs, audiobooks,
+          the lot. And keep the SD card inside the player; it holds all the music. If something's not right, ask
+          Uncle Joseph first.
         </Callout>
         <Callout tone="info">
-          Got a song or video from JamJar? Tap <strong>Download</strong> in the dashboard, then follow the Windows laptop steps above.
+          Got a song or video from JamJar? Tap <strong>Download</strong> or <strong>Grab all new (.zip)</strong> in My requests, then follow the Windows laptop steps above.
         </Callout>
       </Card>
+      )}
 
-      {/* Library tips */}
+      {/* Library tips (parents) */}
+      {!isChild && (
       <Card padding="md">
         <SectionHeader
           title="Library tips"
@@ -530,7 +552,7 @@ export default function Tutorial() {
             <Search className="w-4 h-4 text-[var(--brand)] mb-2" />
             <p className="text-sm font-semibold text-[var(--text-primary)]">Use filters</p>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              Filter by status, type, profile, or artist. Multiple filters stack.
+              Filter by status, type, profile, synced state, or artist. Multiple filters stack.
             </p>
           </div>
           <div className="p-3 border border-[var(--border-subtle)] rounded-[var(--r-lg)]">
@@ -542,6 +564,7 @@ export default function Tutorial() {
           </div>
         </div>
       </Card>
+      )}
     </div>
   );
 }

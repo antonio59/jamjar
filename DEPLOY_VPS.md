@@ -112,6 +112,7 @@ systemctl stop jamjar
 cd /opt/jamjar
 git pull origin main
 pnpm install
+pnpm build
 systemctl restart jamjar
 ```
 

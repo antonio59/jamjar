@@ -12,9 +12,9 @@ describe('downloadProgress', () => {
     const listener = (c) => events.push(c);
     requestEvents.on('change', listener);
     try {
-      reportProgress('r1', 'ipod', 'downloading', 10, 60);
-      reportProgress('r1', 'ipod', 'downloading', 11, 59);
-      reportProgress('r1', 'ipod', 'downloading', 12, 58);
+      reportProgress('r1', 'dap', 'downloading', 10, 60);
+      reportProgress('r1', 'dap', 'downloading', 11, 59);
+      reportProgress('r1', 'dap', 'downloading', 12, 58);
       expect(getProgress('r1')).toEqual({
         stage: 'downloading',
         percent: 12,
@@ -24,10 +24,10 @@ describe('downloadProgress', () => {
       expect(events).toHaveLength(1);
       expect(events[0].type).toBe('progress');
       expect(events[0].requestId).toBe('r1');
-      expect(events[0].profile).toBe('ipod');
+      expect(events[0].profile).toBe('dap');
 
       // Stage changes always publish immediately
-      reportProgress('r1', 'ipod', 'converting', 55, null);
+      reportProgress('r1', 'dap', 'converting', 55, null);
       expect(events).toHaveLength(2);
       expect(events[1].stage).toBe('converting');
     } finally {
@@ -43,7 +43,7 @@ describe('downloadProgress', () => {
   });
 
   it('clamps percent into 0-100', () => {
-    reportProgress('r3', 'ipod', 'converting', 137, null);
+    reportProgress('r3', 'dap', 'converting', 137, null);
     expect(getProgress('r3').percent).toBe(100);
     clearProgress('r3');
   });

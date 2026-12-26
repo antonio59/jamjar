@@ -33,6 +33,8 @@ const useStore = create((set, get) => ({
   
   // UI state
   currentPage: 'home',
+  pendingCount: 0,
+  setPendingCount: (count) => set({ pendingCount: count }),
   
   // Toast actions
   showToast: (message, type = 'success') => {
@@ -82,32 +84,64 @@ const useStore = create((set, get) => ({
       isAuthenticated: false,
       accessToken: null,
       accessTokenExpiresAt: 0,
+      pendingCount: 0,
     });
   },
   
-  search: async (query, type) => {
+  search: async (query, type, { allowExplicit = false, signal } = {}) => {
     if (!get().isAuthenticated) return [];
     try {
       const response = await api.get(`/search`, {
-        params: { q: query, type },
+        params: { q: query, type, ...(allowExplicit ? { allowExplicit: 'true' } : {}) },
+        signal,
       });
       return response.data;
     } catch (error) {
+      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') throw error;
       console.error('Search error:', error);
       return [];
     }
   },
 
-  searchBooks: async (query) => {
+  searchBooks: async (query, { signal } = {}) => {
     if (!get().isAuthenticated) return [];
     try {
       const response = await api.get(`/search/books`, {
         params: { q: query },
+        signal,
       });
       return response.data;
     } catch (error) {
+      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') throw error;
       console.error('Book search error:', error);
       return [];
+    }
+  },
+
+  searchLibriVox: async (query, { signal } = {}) => {
+    if (!get().isAuthenticated) return [];
+    try {
+      const response = await api.get(`/search/librivox`, {
+        params: { q: query },
+        signal,
+      });
+      return response.data;
+    } catch (error) {
+      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') throw error;
+      return [];
+    }
+  },
+
+  getPlaylistInfo: async (url, { allowExplicit = false } = {}) => {
+    if (!get().isAuthenticated) return null;
+    try {
+      const response = await api.get(`/playlist-info`, {
+        params: { url, ...(allowExplicit ? { allowExplicit: 'true' } : {}) },
+      });
+      return response.data;
+    } catch (error) {
+      console.error('Playlist info error:', error);
+      return null;
     }
   },
 
@@ -210,7 +244,77 @@ const useStore = create((set, get) => ({
   getPendingRequests: async () => {
     if (!get().isAuthenticated) return [];
     const response = await api.get(`/requests/pending`);
+    set({ pendingCount: response.data.length });
     return response.data;
+  },
+
+  refreshPendingCount: async () => {
+    const { isAuthenticated, user } = get();
+    if (!isAuthenticated || user?.role !== 'parent') return 0;
+    try {
+      const response = await api.get(`/requests/pending-count`);
+      const count = response.data?.count ?? 0;
+      set({ pendingCount: count });
+      return count;
+    } catch {
+      return get().pendingCount;
+    }
+  },
+
+  renameRequest: async (id, title) => {
+    const response = await api.patch(`/requests/${id}`, { title });
+    return response.data;
+  },
+
+  setRequestSynced: async (id, synced) => {
+    const response = await api.post(`/requests/${id}/synced`, { synced });
+    return response.data;
+  },
+
+  getFamilyLibrary: async (profile) => {
+    if (!get().isAuthenticated) return [];
+    try {
+      const response = await api.get(`/library/family`, {
+        params: profile ? { profile } : {},
+      });
+      return response.data;
+    } catch {
+      return [];
+    }
+  },
+
+  getSettings: async () => {
+    const response = await api.get(`/settings`);
+    return response.data;
+  },
+
+  updateSettings: async (data) => {
+    const response = await api.patch(`/settings`, data);
+    return response.data;
+  },
+
+  testWebhook: async (webhookUrl) => {
+    const response = await api.post(`/settings/webhook/test`, { webhookUrl });
+    return response.data;
+  },
+
+  downloadBundle: async (ids) => {
+    const response = await api.post(
+      `/downloads/bundle`,
+      { ids },
+      { responseType: 'blob' },
+    );
+    const cd = response.headers['content-disposition'] || '';
+    const match = cd.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : 'jamjar-downloads.zip';
+    const url = URL.createObjectURL(response.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   },
   
   approveRequest: async (id) => {

@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, KeyRound, Trash2, UserPlus } from "lucide-react";
+import {
+  AlertTriangle,
+  Bell,
+  KeyRound,
+  Pencil,
+  Send,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import useStore from "../store/useStore";
+import { PROFILE_LIST, getProfileMeta } from "../config/profiles";
 import {
   Badge,
   Button,
@@ -14,16 +23,10 @@ import {
   SkeletonRow,
 } from "../components/ui";
 
-const AVATARS = ["🎵", "🐻", "🦖", "🚀", "🦄", "⚽", "🐙", "🌈"];
+const AVATARS = ["🎵", "🦊", "🐰", "🐻", "🦖", "🚀", "🦄", "⚽", "🐙", "🌈", "👑"];
 
 function errorMessage(error, fallback) {
   return error?.response?.data?.error || fallback;
-}
-
-function profileBadge(profile) {
-  if (profile === "yoto") return { label: "📻 Yoto", tone: "yoto" };
-  if (profile === "ipod") return { label: "🎧 iPod", tone: "ipod" };
-  return { label: "Parent", tone: "brand" };
 }
 
 function AddChildForm({ onCreated }) {
@@ -106,8 +109,11 @@ function AddChildForm({ onCreated }) {
           <Label htmlFor="profile">Device</Label>
           <div>
             <Select id="profile" value={form.profile} onChange={set("profile")}>
-              <option value="yoto">📻 Yoto</option>
-              <option value="ipod">🎧 iPod</option>
+              {PROFILE_LIST.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.emoji} {p.label}
+                </option>
+              ))}
             </Select>
           </div>
         </div>
@@ -146,7 +152,7 @@ function AddChildForm({ onCreated }) {
   );
 }
 
-function PinField({ user, onDone }) {
+function PinField({ user, onDone, onCancel }) {
   const setUserPin = useStore((s) => s.setUserPin);
   const showToast = useStore((s) => s.showToast);
   const logout = useStore((s) => s.logout);
@@ -192,6 +198,82 @@ function PinField({ user, onDone }) {
       <Button type="submit" size="sm" loading={saving}>
         Save
       </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+    </form>
+  );
+}
+
+function EditProfileForm({ user, onDone, onCancel }) {
+  const updateChild = useStore((s) => s.updateChild);
+  const showToast = useStore((s) => s.showToast);
+  const [displayName, setDisplayName] = useState(user.display_name || user.username);
+  const [avatarEmoji, setAvatarEmoji] = useState(user.avatar_emoji || "🎵");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await updateChild(user.id, { displayName, avatarEmoji });
+      showToast(`Updated ${displayName || user.username}`, "success");
+      onDone();
+    } catch (error) {
+      showToast(errorMessage(error, "Could not update account"), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={submit}
+      className="w-full mt-2 p-3 rounded-[var(--r-md)] bg-[var(--surface-2)] border border-[var(--border-subtle)] space-y-3"
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex-1 min-w-[12rem]">
+          <Label htmlFor={`edit-name-${user.id}`}>Display name</Label>
+          <Input
+            id={`edit-name-${user.id}`}
+            size="sm"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            maxLength={40}
+            required
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <Button type="submit" size="sm" variant="primary" loading={saving}>
+            Save changes
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+      <div>
+        <span className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
+          Avatar
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {AVATARS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-pressed={avatarEmoji === emoji}
+              onClick={() => setAvatarEmoji(emoji)}
+              className={
+                avatarEmoji === emoji
+                  ? "w-9 h-9 rounded-[var(--r-md)] text-base bg-[var(--brand-soft)] border border-[var(--brand)]"
+                  : "w-9 h-9 rounded-[var(--r-md)] text-base bg-[var(--surface)] border border-[var(--border-default)] hover:bg-[var(--surface-2)]"
+              }
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      </div>
     </form>
   );
 }
@@ -200,9 +282,10 @@ function UserRow({ user, onChanged }) {
   const deleteChild = useStore((s) => s.deleteChild);
   const showToast = useStore((s) => s.showToast);
   const [rotating, setRotating] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const badge = profileBadge(user.role === "parent" ? null : user.profile);
+  const meta = getProfileMeta(user.profile, user.role);
 
   const remove = async () => {
     setDeleting(true);
@@ -219,60 +302,191 @@ function UserRow({ user, onChanged }) {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 border-b border-[var(--border-subtle)] last:border-0">
-      <div className="flex items-center gap-3 min-w-0 flex-1 basis-48">
-        <span aria-hidden className="text-xl flex-shrink-0">
-          {user.avatar_emoji || "👤"}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium text-[var(--text-primary)] truncate">
-            {user.display_name || user.username}
-          </div>
-          <div className="text-xs text-[var(--text-muted)] truncate">
-            @{user.username} · {user.request_count} request
-            {user.request_count === 1 ? "" : "s"}
+    <div className="py-3 border-b border-[var(--border-subtle)] last:border-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex items-center gap-3 min-w-0 flex-1 basis-48">
+          <span aria-hidden className="text-xl flex-shrink-0">
+            {user.avatar_emoji || "👤"}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium text-[var(--text-primary)] truncate">
+              {user.display_name || user.username}
+            </div>
+            <div className="text-xs text-[var(--text-muted)] truncate">
+              @{user.username} · {user.request_count} request
+              {user.request_count === 1 ? "" : "s"}
+            </div>
           </div>
         </div>
-      </div>
-      <Badge tone={badge.tone}>{badge.label}</Badge>
-      {rotating ? (
-        <PinField
-          user={user}
-          onDone={() => {
+        <Badge tone={meta.tone}>
+          {user.role === "parent" ? "Parent" : `${meta.emoji} ${meta.label}`}
+        </Badge>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setEditing((v) => !v);
             setRotating(false);
+          }}
+          iconLeft={<Pencil className="w-3.5 h-3.5" />}
+          aria-label={`Edit ${user.username}`}
+        >
+          Edit
+        </Button>
+        {rotating ? (
+          <PinField
+            user={user}
+            onCancel={() => setRotating(false)}
+            onDone={() => {
+              setRotating(false);
+              onChanged();
+            }}
+          />
+        ) : (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setRotating(true);
+              setEditing(false);
+            }}
+            iconLeft={<KeyRound className="w-4 h-4" />}
+          >
+            Change PIN
+          </Button>
+        )}
+        {user.role !== "parent" && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Remove ${user.username}`}
+            onClick={() => setConfirming(true)}
+          >
+            <Trash2 className="w-4 h-4 text-[var(--danger)]" />
+          </Button>
+        )}
+        <ConfirmDialog
+          open={confirming}
+          onClose={() => setConfirming(false)}
+          onConfirm={remove}
+          loading={deleting}
+          title={`Remove ${user.display_name || user.username}?`}
+          description="They won't be able to sign in again. Accounts with existing requests can't be removed."
+          confirmLabel="Remove"
+        />
+      </div>
+
+      {editing && (
+        <EditProfileForm
+          user={user}
+          onCancel={() => setEditing(false)}
+          onDone={() => {
+            setEditing(false);
             onChanged();
           }}
         />
-      ) : (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => setRotating(true)}
-          iconLeft={<KeyRound className="w-4 h-4" />}
-        >
-          Change PIN
-        </Button>
       )}
-      {user.role !== "parent" && (
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label={`Remove ${user.username}`}
-          onClick={() => setConfirming(true)}
-        >
-          <Trash2 className="w-4 h-4 text-[var(--danger)]" />
-        </Button>
-      )}
-      <ConfirmDialog
-        open={confirming}
-        onClose={() => setConfirming(false)}
-        onConfirm={remove}
-        loading={deleting}
-        title={`Remove ${user.display_name || user.username}?`}
-        description="They won't be able to sign in again. Accounts with existing requests can't be removed."
-        confirmLabel="Remove"
-      />
     </div>
+  );
+}
+
+function NotificationSettings() {
+  const getSettings = useStore((s) => s.getSettings);
+  const updateSettings = useStore((s) => s.updateSettings);
+  const testWebhook = useStore((s) => s.testWebhook);
+  const showToast = useStore((s) => s.showToast);
+
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [envConfigured, setEnvConfigured] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    if (!getSettings) return;
+    getSettings()
+      .then((res) => {
+        if (!res) return;
+        setWebhookUrl(res.webhookUrl || "");
+        setEnvConfigured(Boolean(res.envWebhookConfigured));
+      })
+      .catch(() => {});
+  }, [getSettings]);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await updateSettings({ webhookUrl });
+      showToast(
+        webhookUrl.trim() ? "Notification webhook saved" : "Notifications disabled",
+        "success",
+      );
+    } catch (error) {
+      showToast(errorMessage(error, "Could not save webhook URL"), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTest = async () => {
+    setTesting(true);
+    try {
+      await testWebhook(webhookUrl);
+      showToast("Test notification sent!", "success");
+    } catch (error) {
+      showToast(errorMessage(error, "Test notification failed"), "error");
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <Card as="form" onSubmit={handleSave}>
+      <SectionHeader
+        title="Request notifications"
+        description="Get a ping on your phone when a niece asks for a new song or audiobook. Works with ntfy.sh, Discord, Slack, or any JSON webhook."
+        action={
+          webhookUrl.trim() || envConfigured ? (
+            <Badge tone="success" size="xs" icon={<Bell className="w-3 h-3" />}>
+              Active
+            </Badge>
+          ) : null
+        }
+      />
+      <div className="space-y-3">
+        <div>
+          <Label
+            htmlFor="webhookUrl"
+            hint="Leave blank to turn off. Example: https://ntfy.sh/my-jamjar-alerts"
+          >
+            Webhook URL
+          </Label>
+          <Input
+            id="webhookUrl"
+            type="url"
+            value={webhookUrl}
+            onChange={(e) => setWebhookUrl(e.target.value)}
+            placeholder="https://ntfy.sh/your-private-topic"
+          />
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button type="submit" variant="primary" size="sm" loading={saving}>
+            Save webhook
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={testing}
+            disabled={!webhookUrl.trim() && !envConfigured}
+            onClick={handleTest}
+            iconLeft={<Send className="w-3.5 h-3.5" />}
+          >
+            Send test
+          </Button>
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -285,15 +499,15 @@ export default function Settings() {
   const load = useCallback(
     () =>
       getUsers()
-      .then((list) => {
-        setUsers(list);
-        setLoadError(null);
-      })
-      .catch((error) => {
-        setUsers([]);
-        setLoadError(errorMessage(error, "Could not load accounts"));
-      })
-      .finally(() => setLoading(false)),
+        .then((list) => {
+          setUsers(list);
+          setLoadError(null);
+        })
+        .catch((error) => {
+          setUsers([]);
+          setLoadError(errorMessage(error, "Could not load accounts"));
+        })
+        .finally(() => setLoading(false)),
     [getUsers],
   );
 
@@ -306,7 +520,7 @@ export default function Settings() {
       <Card>
         <SectionHeader
           title="Accounts"
-          description="Rotating a PIN signs that person out of every device."
+          description="Edit names and avatars, or rotate a PIN (rotating a PIN signs that person out of every device)."
         />
         {loading ? (
           <SkeletonRow />
@@ -333,6 +547,7 @@ export default function Settings() {
         )}
       </Card>
       <AddChildForm onCreated={load} />
+      <NotificationSettings />
     </div>
   );
 }

@@ -80,7 +80,7 @@ export function trackKey(title) {
   return key || null;
 }
 
-// Characters unsafe on FAT/exFAT (iPod) and SMB/network shares, plus controls.
+// Characters unsafe on FAT/exFAT (DAP) and SMB/network shares, plus controls.
 // eslint-disable-next-line no-control-regex -- control chars are the point
 const UNSAFE_FILENAME_CHARS = /[/\\?%*:|"<>\x00-\x1f]/g;
 
