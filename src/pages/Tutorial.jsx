@@ -102,11 +102,11 @@ export default function Tutorial() {
   const denonGuide = (
     <Card padding="md" className="border-[var(--success-border)]">
       <SectionHeader
-        title="Denon USB music guide"
-        description="How to download your music from JamJar and play it from a USB stick on your Denon system."
+        title="Denon RCD-M39DAB USB music guide"
+        description="Tailored for Sebastiano's Denon RCD-M39DAB — JamJar automatically encodes every song as 320 kbps CBR MP3 (44.1 kHz, ID3v2.3/v1, no cover-art bloat) for rock-solid playback."
         action={
           <Badge tone="sebastiano" size="sm">
-            <Speaker className="w-3 h-3" /> Sebastiano's Denon
+            <Speaker className="w-3 h-3" /> Denon RCD-M39DAB
           </Badge>
         }
       />
@@ -115,31 +115,31 @@ export default function Tutorial() {
         items={[
           {
             title: "Search or paste any song or YouTube playlist",
-            desc: "Open Add music, search an artist/song or paste a YouTube link or playlist. Your requests are auto-approved and start downloading immediately as high-quality MP3s with ID3v2.3 tags and cover art.",
+            desc: "Open Add music, search an artist/song or paste a YouTube link or playlist. Your tracks auto-approve and download immediately as 320 kbps CBR MP3 (44.1 kHz stereo) with clean ID3v2.3 + ID3v1 tags.",
           },
           {
             title: "Download from My music",
-            desc: "Once ready, tap Download on a single track or tap “Grab all new (.zip)” to download every new song in one click — already organized into Music/Artist folders.",
+            desc: "Once ready, tap Download on a single track or tap “Grab all new (.zip)” to grab every new song in one click — already organized into Music/Artist folders.",
           },
           {
-            title: "Unzip the download",
-            desc: "Denon systems can't read inside .zip files. On Windows, right-click the .zip → Extract All. On Mac, double-click it to unpack the Music folder.",
+            title: "Unzip the download on your computer",
+            desc: "The RCD-M39DAB only plays .mp3 (and .wma) files directly — it can't read inside .zip archives. On Windows, right-click the .zip → Extract All. On Mac, double-click it.",
           },
           {
             title: "Copy to your FAT32 USB stick",
-            desc: "Plug your USB stick into your computer and drag the Music folder (or individual .mp3 files) onto the stick.",
+            desc: "Plug a FAT32 USB stick into your computer and copy the Music folder (or individual .mp3 files) onto it. Keep total folders under 255 and files per folder under 255.",
           },
           {
-            title: "Safely eject the USB stick",
-            desc: "Right-click the USB drive → Eject (or drag it to Trash on Mac) and wait for the safe-to-remove message before unplugging.",
+            title: "Safely eject before unplugging",
+            desc: "Right-click the USB drive → Eject (or drag it to Trash on Mac) and wait for the safe-to-remove message before pulling it out.",
           },
           {
-            title: "Plug into the Denon and press USB",
-            desc: "Insert the stick into the front USB port on your Denon system, switch the input/source to USB, and browse by folder or artist using the remote (or HEOS app if supported).",
+            title: "Plug straight into the front USB port",
+            desc: "Connect the USB stick directly into the front USB socket on the RCD-M39DAB (don't use a USB hub), then press USB on the remote or turn SOURCE to USB.",
           },
           {
             title: "Mark as On Denon USB",
-            desc: "Tap “Mark on Denon USB” in JamJar after copying so next time “Grab all new (.zip)” only downloads the songs you haven't copied yet.",
+            desc: "Tap “Mark on Denon USB” in JamJar after copying so next time “Grab all new (.zip)” only downloads the new songs you haven't copied yet.",
           },
         ]}
         accent="var(--sebastiano)"
@@ -150,18 +150,21 @@ export default function Tutorial() {
           <div className="flex items-center gap-2 mb-2 text-[var(--sebastiano)]">
             <HardDrive className="w-4 h-4" />
             <p className="text-sm font-semibold text-[var(--text-primary)]">
-              USB stick format (important!)
+              RCD-M39DAB USB stick rules
             </p>
           </div>
           <ul className="text-xs text-[var(--text-muted)] space-y-1.5 leading-snug">
             <li>
-              • <strong>Use FAT32:</strong> Most Denon systems (D-M41, CEOL, AVR receivers) require <strong>FAT32</strong> (or FAT16) — they won't read <strong>NTFS</strong> or <strong>exFAT</strong> sticks.
+              • <strong>FAT32 (or FAT16) only:</strong> NTFS and exFAT drives will not read. Drives over 32 GB usually ship as exFAT, so an 8 GB – 32 GB FAT32 stick works easiest out of the box.
             </li>
             <li>
-              • <strong>Stick size:</strong> Standard 8 GB – 32 GB USB drives work out of the box. Larger drives (64 GB+) usually ship as exFAT and must be reformatted to FAT32 first.
+              • <strong>Single partition &amp; direct plug-in:</strong> Only the first partition is read, and USB hubs aren't supported — plug the stick straight into the front USB port.
             </li>
             <li>
-              • <strong>Format check:</strong> On Windows, right-click the drive → Properties → File system. On Mac, open Disk Utility → select the USB → Erase → <em>MS-DOS (FAT)</em> (warning: erasing wipes the stick).
+              • <strong>Folder &amp; file limits:</strong> Up to <strong>255 folders</strong> and <strong>255 files per folder</strong>. If you have lots of one-off songs, grouping them into mood/genre folders (e.g. <em>Italian</em>, <em>Rock</em>, <em>Jazz</em>) keeps you well under 255 folders.
+            </li>
+            <li>
+              • <strong>Format check:</strong> Windows: right-click drive → Properties → File system. Mac: Disk Utility → select USB → Erase → <em>MS-DOS (FAT)</em> (erases the stick).
             </li>
           </ul>
         </div>
@@ -170,27 +173,32 @@ export default function Tutorial() {
           <div className="flex items-center gap-2 mb-2 text-[var(--sebastiano)]">
             <FolderTree className="w-4 h-4" />
             <p className="text-sm font-semibold text-[var(--text-primary)]">
-              Folder layout & playback tips
+              Using the RCD-M39DAB remote
             </p>
           </div>
           <ul className="text-xs text-[var(--text-muted)] space-y-1.5 leading-snug">
             <li>
-              • <strong>Tidy folders:</strong> JamJar's ZIP groups tracks as <code>Music/Artist/Artist - Title.mp3</code>, which makes scrolling on the Denon front display quick and predictable.
+              • <strong>Browse folders &amp; tracks:</strong> Use <strong>FOLDER + / −</strong> to jump between artist/playlist folders and <strong>|◀◀ / ▶▶|</strong> to skip songs.
             </li>
             <li>
-              • <strong>Playlists & albums:</strong> Paste a full YouTube playlist URL in <em>Paste YouTube / playlist</em> to download multiple tracks at once.
+              • <strong>FOLDER MODE button:</strong> Switches between <strong>Folder Mode</strong> (shows <strong>FLD</strong> on the display — plays only the current folder) and <strong>All/Memory Mode</strong> (plays across all folders on the stick).
             </li>
             <li>
-              • <strong>Shuffle / Repeat:</strong> Use the <em>Random</em> or <em>Repeat</em> buttons on the Denon remote to shuffle across all folders or repeat one artist folder.
+              • <strong>RANDOM &amp; REPEAT:</strong> Press <strong>RANDOM</strong> (while stopped) to shuffle, and <strong>REPEAT</strong> to cycle Repeat 1 track / Repeat All / Off.
+            </li>
+            <li>
+              • <strong>INFO button:</strong> Cycles the 2-line display between File name, Title / Artist, and Title / Album using the ID3 tags JamJar writes automatically.
             </li>
           </ul>
         </div>
       </div>
 
+      <Callout tone="info" icon={Speaker}>
+        <strong>Why JamJar uses 320 kbps CBR MP3 (no embedded art) for you:</strong> The RCD-M39DAB supports MP3 up to 320 kbps (32/44.1/48 kHz) and doesn't display cover art on its text screen. Constant-bitrate 320 kbps MP3 gives maximum sound quality with accurate track times and instant loading — no VBR glitches or FLAC/M4A skips.
+      </Callout>
+
       <Callout tone="warning">
-        <strong>Denon says “No Connection” or “Unsupported”?</strong> Double-check that the USB stick is formatted as{" "}
-        <strong>FAT32</strong> (not exFAT/NTFS) and that you unzipped the <code>.zip</code> file so actual{" "}
-        <code>.mp3</code> files are on the stick. On a Mac, hidden <code>._*</code> files can safely be skipped by the Denon.
+        <strong>Display says “No Connection”, “No File”, or skips a song?</strong> Check that: (1) the USB stick is <strong>FAT32</strong> (not exFAT/NTFS), (2) you <strong>unzipped</strong> the <code>.zip</code> file so <code>.mp3</code> files are directly in folders, and (3) you haven't passed 255 folders. On a Mac, tiny hidden <code>._*</code> files are normal and can be skipped (or removed with <code>dot_clean /Volumes/YOUR_USB</code>).
       </Callout>
     </Card>
   );
@@ -262,7 +270,7 @@ export default function Tutorial() {
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
             {isSelfServeAdult
-              ? "Sebastiano's Denon USB Guide"
+              ? "Sebastiano's Denon RCD-M39DAB Guide"
               : isChild
                 ? `How to use JamJar & ${profileMeta.label}`
                 : "How JamJar works"}
@@ -300,7 +308,7 @@ export default function Tutorial() {
           {(isSelfServeAdult
             ? [
                 { icon: Sparkles, title: "1. Pick music", body: "Search any song or artist, or paste a YouTube video or playlist link in Add music." },
-                { icon: Download, title: "2. Auto-downloads", body: "No approval needed — JamJar downloads high-quality MP3s with ID3v2.3 tags automatically." },
+                { icon: Download, title: "2. Auto-downloads", body: "No approval needed — JamJar encodes 320 kbps CBR MP3 (44.1 kHz, ID3v2.3) tailored for the RCD-M39DAB." },
                 { icon: Speaker, title: "3. Copy to USB", body: "Tap “Grab all new (.zip)” in My music, unzip to your FAT32 USB stick, and play on your Denon." },
               ]
             : [

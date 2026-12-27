@@ -59,7 +59,9 @@ function runYtDlp(args, onProgress) {
   });
 }
 
-async function downloadAudio(request, outputDir, fileName, isYoto) {
+async function downloadAudio(request, outputDir, fileName, profile) {
+  const isYoto = profile === "yoto";
+  const isDenon = profile === "sebastiano";
   const outputFile = path.join(
     outputDir,
     fileName.replace(/\.mp3$/, ".%(ext)s"),
@@ -85,8 +87,16 @@ async function downloadAudio(request, outputDir, fileName, isYoto) {
       "--postprocessor-args",
       `ffmpeg:-b:a 128k -ar 44100 -ac 2 -id3v2_version 3 -write_id3v1 1 ${meta}`,
     );
+  } else if (isDenon) {
+    // Denon RCD-M39DAB: CBR 320kbps, 44.1kHz stereo, ID3v2.3 + ID3v1, no embedded
+    // cover art (the 2-line fluorescent display doesn't show art, and CBR avoids
+    // VBR track-time quirks on older Denon USB firmware).
+    args.push(
+      "--postprocessor-args",
+      `ffmpeg:-b:a 320k -ar 44100 -ac 2 -id3v2_version 3 -write_id3v1 1 ${meta}`,
+    );
   } else {
-    // Best-quality MP3 with embedded cover art + ID3v2.3/ID3v1 tags for Rockbox DAP & Denon USB
+    // Best-quality MP3 with embedded cover art + ID3v2.3/ID3v1 tags for Rockbox DAP
     args.push(
       "--embed-thumbnail",
       "--postprocessor-args",
@@ -157,12 +167,11 @@ export async function downloadAndUpload(request) {
     logger.info("download started", { requestId: request.id, title: request.title });
 
     const isVideo = request.type === "video";
-    const isYoto = request.profile === "yoto";
 
     // Same track already in this device's library → point at the existing file
     // instead of downloading a second copy. Cross-device dupes still download —
-    // yoto (128k CBR) and dap (best quality) are different encodings, and a
-    // music MP3 can't stand in for a video request (type is part of the match).
+    // yoto (128k CBR), dap (V0 + cover art), and sebastiano (320k CBR for Denon)
+    // are different encodings, and a music MP3 can't stand in for a video request.
     const sibling = findCompletedTrackFile(
       request.track_key,
       request.profile,
@@ -196,7 +205,7 @@ export async function downloadAndUpload(request) {
       fileName = await downloadVideo(request, outputDir);
     } else {
       fileName = uniqueFileName(outputDir, cleanBaseName(request.title), "mp3");
-      await downloadAudio(request, outputDir, fileName, isYoto);
+      await downloadAudio(request, outputDir, fileName, request.profile);
     }
 
     // We chose the name up front — verify it rather than guessing from a listing

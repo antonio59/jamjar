@@ -33,7 +33,7 @@ export const PROFILES = {
     tone: "sebastiano",
     autoApprove: true,
     cardGradient: "from-emerald-500 to-teal-700",
-    description: "High-quality MP3 for Denon USB — auto-approved, no kid filter",
+    description: "320k CBR MP3 for Denon RCD-M39DAB USB — auto-approved, no kid filter",
   },
 };
 
